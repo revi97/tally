@@ -32,5 +32,8 @@ class CurrencyFormatterTest {
         assertEquals("₹ 120", CurrencyFormatter.formatInputRupees("120"))
         assertEquals("₹ 12,345", CurrencyFormatter.formatInputRupees("12345", AppCurrency.INR))
         assertEquals("$ 12,345", CurrencyFormatter.formatInputRupees("12345", AppCurrency.USD))
+        assertEquals("₹ 0.", CurrencyFormatter.formatInputRupees("0."))
+        assertEquals("₹ 1,234.5", CurrencyFormatter.formatInputRupees("1234.5", AppCurrency.INR))
+        assertEquals("$ 1,234.50", CurrencyFormatter.formatInputRupees("1234.50", AppCurrency.USD))
     }
 }

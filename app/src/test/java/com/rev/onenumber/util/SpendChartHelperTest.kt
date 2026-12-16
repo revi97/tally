@@ -24,7 +24,7 @@ class SpendChartHelperTest {
             SpendEntity(1L, 12_000L, SpendCategory.FOOD, PaymentType.UPI, todayTs, EntryType.SPEND),
             SpendEntity(2L, 8_000L, SpendCategory.TRAVEL, PaymentType.CASH, todayTs, EntryType.SPEND),
             SpendEntity(3L, 1_000_000L, SpendCategory.OTHER, PaymentType.UPI, todayTs, EntryType.ADD_MONEY),
-            SpendEntity(4L, 30_000L, SpendCategory.SHOPPING, PaymentType.CARD, dec10Ts, EntryType.SPEND),
+            SpendEntity(4L, 30_000L, SpendCategory.SHOPPING, PaymentType.CREDIT_CARD, dec10Ts, EntryType.SPEND),
             SpendEntity(5L, 50_000L, SpendCategory.OTHER, PaymentType.UPI, novTs, EntryType.SPEND)
         )
 

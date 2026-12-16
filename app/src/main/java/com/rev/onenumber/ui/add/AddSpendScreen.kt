@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -23,12 +25,17 @@ import androidx.compose.material.icons.automirrored.outlined.Backspace
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,6 +60,7 @@ import com.rev.onenumber.util.CurrencyConverter
 import com.rev.onenumber.util.CurrencyFormatter
 import com.rev.onenumber.util.FxRatesSnapshot
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddSpendScreen(
     currency: AppCurrency = AppCurrency.INR,
@@ -61,12 +69,14 @@ fun AddSpendScreen(
     isAddMoney: Boolean = false,
     onBack: () -> Unit,
     onSettingsClick: () -> Unit,
-    onSaveSpend: (amountPaise: Long, paymentType: PaymentType, category: SpendCategory) -> Unit,
+    onSaveSpend: (amountPaise: Long, paymentType: PaymentType, category: SpendCategory, note: String) -> Unit,
     onSaveMoney: (amountPaise: Long, paymentType: PaymentType) -> Unit = { _, _ -> }
 ) {
     var rawDigits by remember(isAddMoney) { mutableStateOf("") }
     var selectedPaymentType by remember(isAddMoney) { mutableStateOf(PaymentType.UPI) }
     var isSaving by remember(isAddMoney) { mutableStateOf(false) }
+    var showOtherNoteDialog by remember(isAddMoney) { mutableStateOf(false) }
+    var otherNoteInput by remember(isAddMoney) { mutableStateOf("") }
     val amountPaise = AmountInputHelper.toPaise(rawDigits)
     val canSave = amountPaise > 0L && !isSaving
     val haptic = LocalHapticFeedback.current
@@ -200,7 +210,16 @@ fun AddSpendScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Spacer(modifier = Modifier.weight(1f))
+                    KeypadDigitButton(
+                        label = ".",
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            rawDigits = AmountInputHelper.appendDecimal(rawDigits)
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxSize()
+                    )
                     KeypadDigitButton(
                         label = "0",
                         onClick = {
@@ -231,50 +250,58 @@ fun AddSpendScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 8.dp, bottom = 12.dp)
+                    .padding(top = 6.dp, bottom = 10.dp)
             ) {
                 Text(
                     text = if (isAddMoney) "Added via" else "Paid by",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 4.dp, bottom = 10.dp)
+                    modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
                 )
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    PaymentType.entries.forEach { type ->
-                        val selected = selectedPaymentType == type
-                        Surface(
-                            onClick = { selectedPaymentType = type },
-                            shape = RoundedCornerShape(16.dp),
-                            color = if (selected) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.surfaceVariant
-                            },
-                            border = if (selected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = if (selected) "● ${type.label}" else type.label,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (selected) {
-                                        MaterialTheme.colorScheme.onPrimary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    }
-                                )
+                val paymentRows = listOf(
+                    listOf(PaymentType.UPI, PaymentType.CASH),
+                    listOf(PaymentType.DEBIT_CARD, PaymentType.CREDIT_CARD)
+                )
+                paymentRows.forEachIndexed { pIdx, pRow ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        pRow.forEach { type ->
+                            val selected = selectedPaymentType == type
+                            Surface(
+                                onClick = { selectedPaymentType = type },
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant
+                                },
+                                border = if (selected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(42.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        text = if (selected) "● ${type.label}" else type.label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        maxLines = 1,
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.onPrimary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
+                    if (pIdx == 0) Spacer(modifier = Modifier.height(8.dp))
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
                 if (isAddMoney) {
                     Button(
@@ -295,7 +322,7 @@ fun AddSpendScreen(
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(58.dp)
+                            .height(56.dp)
                     ) {
                         Text(
                             text = "Add to balance",
@@ -316,9 +343,14 @@ fun AddSpendScreen(
                                 Button(
                                     onClick = {
                                         if (canSave) {
-                                            isSaving = true
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onSaveSpend(amountPaise, selectedPaymentType, category)
+                                            if (category == SpendCategory.OTHER) {
+                                                otherNoteInput = ""
+                                                showOtherNoteDialog = true
+                                            } else {
+                                                isSaving = true
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onSaveSpend(amountPaise, selectedPaymentType, category, "")
+                                            }
                                         }
                                     },
                                     enabled = canSave,
@@ -331,7 +363,7 @@ fun AddSpendScreen(
                                     ),
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(56.dp)
+                                        .height(54.dp)
                                 ) {
                                     Text(
                                         text = category.label,
@@ -341,6 +373,71 @@ fun AddSpendScreen(
                             }
                         }
                         if (idx == 0) Spacer(modifier = Modifier.height(10.dp))
+                    }
+                }
+            }
+        }
+    }
+
+    if (showOtherNoteDialog) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showOtherNoteDialog = false },
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .imePadding()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 24.dp)
+                    .padding(bottom = 24.dp)
+            ) {
+                Text(
+                    text = "What was this spend for?",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                OutlinedTextField(
+                    value = otherNoteInput,
+                    onValueChange = { if (it.length <= 50) otherNoteInput = it },
+                    label = { Text("Details (optional)") },
+                    placeholder = { Text("e.g. Medicine, Gifts, Rent") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(20.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    TextButton(onClick = { showOtherNoteDialog = false }) {
+                        Text("Cancel")
+                    }
+                    Spacer(modifier = Modifier.size(8.dp))
+                    Button(
+                        onClick = {
+                            if (canSave) {
+                                isSaving = true
+                                showOtherNoteDialog = false
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSaveSpend(
+                                    amountPaise,
+                                    selectedPaymentType,
+                                    SpendCategory.OTHER,
+                                    otherNoteInput.trim()
+                                )
+                            }
+                        },
+                        shape = RoundedCornerShape(18.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        )
+                    ) {
+                        Text("Save")
                     }
                 }
             }

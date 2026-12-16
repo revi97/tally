@@ -55,16 +55,19 @@ class SpendRepository(
         amountPaise: Long,
         category: SpendCategory,
         paymentType: PaymentType,
-        timestampMillis: Long = System.currentTimeMillis()
+        timestampMillis: Long = System.currentTimeMillis(),
+        note: String = ""
     ): Long {
         require(amountPaise > 0L) { "Amount must be positive" }
+        val cleanNote = if (category == SpendCategory.OTHER) note.trim().take(60) else ""
         val id = spendDao.insert(
             SpendEntity(
                 amountPaise = amountPaise,
                 category = category,
                 paymentType = paymentType,
                 timestampMillis = timestampMillis,
-                entryType = EntryType.SPEND
+                entryType = EntryType.SPEND,
+                note = cleanNote
             )
         )
         onDataChanged()

@@ -26,8 +26,19 @@ object CurrencyFormatter {
         rawDigits: String,
         currency: AppCurrency = AppCurrency.INR
     ): String {
-        val value = rawDigits.toLongOrNull() ?: 0L
-        return "${currency.symbol} ${formatInteger(value, currency.usesIndianGrouping)}"
+        if (rawDigits.isEmpty()) {
+            return "${currency.symbol} 0"
+        }
+        val dotIndex = rawDigits.indexOf('.')
+        if (dotIndex < 0) {
+            val value = rawDigits.toLongOrNull() ?: 0L
+            return "${currency.symbol} ${formatInteger(value, currency.usesIndianGrouping)}"
+        }
+        val intPartText = rawDigits.substring(0, dotIndex)
+        val decPartText = rawDigits.substring(dotIndex + 1)
+        val intValue = intPartText.toLongOrNull() ?: 0L
+        val formattedInt = formatInteger(intValue, currency.usesIndianGrouping)
+        return "${currency.symbol} $formattedInt.$decPartText"
     }
 
     private fun formatInteger(value: Long, indianGrouping: Boolean): String {

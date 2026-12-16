@@ -21,6 +21,8 @@ class SpendConverters {
     fun fromPaymentType(paymentType: PaymentType): String = paymentType.name
 
     @TypeConverter
-    fun toPaymentType(value: String): PaymentType =
-        PaymentType.entries.firstOrNull { it.name == value } ?: PaymentType.UPI
+    fun toPaymentType(value: String): PaymentType = when (value) {
+        "CARD" -> PaymentType.DEBIT_CARD
+        else -> PaymentType.entries.firstOrNull { it.name == value } ?: PaymentType.UPI
+    }
 }

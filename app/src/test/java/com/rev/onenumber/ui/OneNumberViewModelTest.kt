@@ -84,7 +84,7 @@ class OneNumberViewModelTest {
         val dec10 = ZonedDateTime.of(2026, 12, 10, 10, 0, 0, 0, istZone).toInstant().toEpochMilli()
         val dec31 = ZonedDateTime.of(2026, 12, 31, 12, 0, 0, 0, istZone).toInstant().toEpochMilli()
         repo.addMoney(100_000L, PaymentType.UPI, dec10)
-        repo.addSpend(50_000L, SpendCategory.SHOPPING, PaymentType.CARD, dec10)
+        repo.addSpend(50_000L, SpendCategory.SHOPPING, PaymentType.DEBIT_CARD, dec10)
         val idToUndo = repo.addSpend(12_000L, SpendCategory.FOOD, PaymentType.UPI, dec31)
         advanceUntilIdle()
 

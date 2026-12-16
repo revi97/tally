@@ -212,12 +212,13 @@ class MainActivity : FragmentActivity() {
                                 isAddMoney = false,
                                 onBack = { viewModel.navigateBack() },
                                 onSettingsClick = { viewModel.navigateTo(Screen.SETTINGS) },
-                                onSaveSpend = { amountPaise, paymentType, category ->
+                                onSaveSpend = { amountPaise, paymentType, category, note ->
                                     scope.launch {
                                         val savedId = viewModel.addSpend(
                                             amountPaise = amountPaise,
                                             category = category,
-                                            paymentType = paymentType
+                                            paymentType = paymentType,
+                                            note = note
                                         )
                                         viewModel.resetToHome()
 
@@ -229,8 +230,13 @@ class MainActivity : FragmentActivity() {
                                         }
                                         undoDismissJob = timeoutJob
 
+                                        val categoryText = if (category == com.rev.onenumber.data.SpendCategory.OTHER && note.isNotBlank()) {
+                                            note.trim()
+                                        } else {
+                                            category.label
+                                        }
                                         val result = snackbarHostState.showSnackbar(
-                                            message = "Added ${CurrencyFormatter.formatPaise(amountPaise, currency)} · ${category.label}",
+                                            message = "Added ${CurrencyFormatter.formatPaise(amountPaise, currency)} · $categoryText",
                                             actionLabel = "Undo",
                                             duration = SnackbarDuration.Indefinite
                                         )
@@ -251,7 +257,7 @@ class MainActivity : FragmentActivity() {
                                 isAddMoney = true,
                                 onBack = { viewModel.navigateBack() },
                                 onSettingsClick = { viewModel.navigateTo(Screen.SETTINGS) },
-                                onSaveSpend = { _, _, _ -> },
+                                onSaveSpend = { _, _, _, _ -> },
                                 onSaveMoney = { amountPaise, paymentType ->
                                     scope.launch {
                                         val savedId = viewModel.addMoney(

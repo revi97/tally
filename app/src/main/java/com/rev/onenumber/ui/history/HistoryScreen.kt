@@ -571,6 +571,8 @@ private fun HistoryRow(
     val isAddMoney = spend.entryType == EntryType.ADD_MONEY
     val title = if (isAddMoney) {
         "Money added · ${spend.paymentType.label}"
+    } else if (spend.category == SpendCategory.OTHER && spend.note.isNotBlank()) {
+        "Other (${spend.note}) · ${spend.paymentType.label}"
     } else {
         "${spend.category.label} · ${spend.paymentType.label}"
     }
@@ -644,6 +646,7 @@ private fun EditSpendSheetContent(
     }
     var paymentType by remember(spend) { mutableStateOf(spend.paymentType) }
     var category by remember(spend) { mutableStateOf(spend.category) }
+    var noteText by remember(spend) { mutableStateOf(spend.note) }
 
     val parsedPaise = parseRupeesToPaise(amountText)
     val canSave = parsedPaise != null && parsedPaise > 0L
@@ -687,30 +690,38 @@ private fun EditSpendSheetContent(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Spacer(modifier = Modifier.height(8.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            PaymentType.entries.forEach { option ->
-                val selected = paymentType == option
-                Surface(
-                    onClick = { paymentType = option },
-                    shape = RoundedCornerShape(14.dp),
-                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                    border = if (selected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = if (selected) "● ${option.label}" else option.label,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+        val paymentRows = listOf(
+            listOf(PaymentType.UPI, PaymentType.CASH),
+            listOf(PaymentType.DEBIT_CARD, PaymentType.CREDIT_CARD)
+        )
+        paymentRows.forEachIndexed { pIdx, pRow ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                pRow.forEach { option ->
+                    val selected = paymentType == option
+                    Surface(
+                        onClick = { paymentType = option },
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                        border = if (selected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = if (selected) "● ${option.label}" else option.label,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
+            if (pIdx == 0) Spacer(modifier = Modifier.height(8.dp))
         }
 
         if (!isAddMoney) {
@@ -754,6 +765,17 @@ private fun EditSpendSheetContent(
                 }
                 if (idx == 0) Spacer(modifier = Modifier.height(8.dp))
             }
+
+            if (category == SpendCategory.OTHER) {
+                Spacer(modifier = Modifier.height(14.dp))
+                OutlinedTextField(
+                    value = noteText,
+                    onValueChange = { if (it.length <= 50) noteText = it },
+                    label = { Text("What was it for? (optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(24.dp))
@@ -775,11 +797,13 @@ private fun EditSpendSheetContent(
                 onClick = {
                     val paise = parsedPaise ?: return@Button
                     if (paise > 0L) {
+                        val cleanNote = if (!isAddMoney && category == SpendCategory.OTHER) noteText.trim() else ""
                         onSave(
                             spend.copy(
                                 amountPaise = paise,
                                 paymentType = paymentType,
-                                category = category
+                                category = category,
+                                note = cleanNote
                             )
                         )
                     }

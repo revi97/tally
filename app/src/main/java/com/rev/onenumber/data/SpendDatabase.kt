@@ -11,7 +11,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [SpendEntity::class, AppSettingEntity::class],
-    version = 3,
+    version = 4,
     exportSchema = true
 )
 @TypeConverters(SpendConverters::class)
@@ -32,6 +32,12 @@ abstract class SpendDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE spends ADD COLUMN note TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         @Volatile
         private var instance: SpendDatabase? = null
 
@@ -42,7 +48,7 @@ abstract class SpendDatabase : RoomDatabase() {
                     SpendDatabase::class.java,
                     "one_number.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { instance = it }
             }

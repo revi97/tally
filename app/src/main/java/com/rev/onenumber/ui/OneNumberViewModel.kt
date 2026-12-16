@@ -184,13 +184,15 @@ class OneNumberViewModel(
     suspend fun addSpend(
         amountPaise: Long,
         category: SpendCategory,
-        paymentType: PaymentType
+        paymentType: PaymentType,
+        note: String = ""
     ): Long {
         refreshDate()
         return spendRepository.addSpend(
             amountPaise = amountPaise,
             category = category,
-            paymentType = paymentType
+            paymentType = paymentType,
+            note = note
         )
     }
 

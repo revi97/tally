@@ -101,12 +101,12 @@ class OneNumberUiFlowTest {
             composeRule.onAllNodesWithText("Balance ₹ 1,000 · Added ₹ 1,000").fetchSemanticsNodes().isNotEmpty()
         }
 
-        // Log spend ₹ 120 via Card -> Food
+        // Log spend ₹ 120 via Debit card -> Food
         composeRule.onNodeWithText("+ I spent").performClick()
         composeRule.onNodeWithText("1").performClick()
         composeRule.onNodeWithText("2").performClick()
         composeRule.onNodeWithText("0").performClick()
-        composeRule.onNodeWithText("Card").performClick()
+        composeRule.onNodeWithText("Debit card").performClick()
         composeRule.onNodeWithText("Food").performClick()
 
         composeRule.waitUntil(timeoutMillis = 5_000) {
@@ -114,9 +114,27 @@ class OneNumberUiFlowTest {
         }
         composeRule.onNodeWithText("Today ₹ 120").assertIsDisplayed()
 
+        // Log decimal spend ₹ 10.50 via Credit card -> Other ("Medicine")
+        composeRule.onNodeWithText("+ I spent").performClick()
+        composeRule.onNodeWithText("1").performClick()
+        composeRule.onNodeWithText("0").performClick()
+        composeRule.onNodeWithText(".").performClick()
+        composeRule.onNodeWithText("5").performClick()
+        composeRule.onNodeWithText("0").performClick()
+        composeRule.onNodeWithText("Credit card").performClick()
+        composeRule.onNodeWithText("Other").performClick()
+        composeRule.onNodeWithText("What was this spend for?").assertIsDisplayed()
+        composeRule.onNodeWithText("Details (optional)").performTextInput("Medicine")
+        composeRule.onNodeWithText("Save").performClick()
+
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("Balance ₹ 869.50 · Added ₹ 1,000").fetchSemanticsNodes().isNotEmpty()
+        }
+
         // Navigate to History -> Line Graph (Per day / Per month) -> Settings -> Back to History
         composeRule.onNodeWithText("History").performClick()
-        composeRule.onNodeWithText("Food · Card").assertIsDisplayed()
+        composeRule.onNodeWithText("Other (Medicine) · Credit card").assertIsDisplayed()
+        composeRule.onNodeWithText("Food · Debit card").assertIsDisplayed()
         composeRule.onNodeWithText("Money added · UPI").assertIsDisplayed()
 
         composeRule.onNodeWithContentDescription("Show spend graph").performClick()
@@ -143,12 +161,15 @@ class OneNumberUiFlowTest {
         composeRule.onNodeWithContentDescription("Back").performClick()
         composeRule.onNodeWithText("Spend graph").assertIsDisplayed()
 
-        // Switch back to History list, edit Food ₹ 120 -> ₹ 250, delete Money added
+        // Switch back to History list, edit Food ₹ 120 -> ₹ 250, delete Other (Medicine) and Money added
         composeRule.onNodeWithContentDescription("Show list").performClick()
-        composeRule.onNodeWithText("Food · Card").performClick()
+        composeRule.onNodeWithText("Food · Debit card").performClick()
         composeRule.onNodeWithText("120").performTextReplacement("250")
         composeRule.onNodeWithText("Save").performClick()
         composeRule.onNodeWithText("₹ 250").assertIsDisplayed()
+
+        composeRule.onNodeWithText("Other (Medicine) · Credit card").performClick()
+        composeRule.onNodeWithText("Delete").performClick()
 
         composeRule.onNodeWithText("Money added · UPI").performClick()
         composeRule.onNodeWithText("Delete").performClick()

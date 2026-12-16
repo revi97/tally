@@ -23,7 +23,7 @@ class HistoryGroupingTest {
         val spends = listOf(
             SpendEntity(4L, 12_000L, SpendCategory.FOOD, PaymentType.UPI, t1),
             SpendEntity(3L, 9_000L, SpendCategory.TRAVEL, PaymentType.CASH, t2),
-            SpendEntity(2L, 20_000L, SpendCategory.OTHER, PaymentType.CARD, t3),
+            SpendEntity(2L, 20_000L, SpendCategory.OTHER, PaymentType.DEBIT_CARD, t3),
             SpendEntity(1L, 50_000L, SpendCategory.SHOPPING, PaymentType.UPI, t4)
         )
 

@@ -17,7 +17,8 @@ enum class SpendCategory(val label: String) {
 
 enum class PaymentType(val label: String) {
     UPI("UPI"),
-    CARD("Card"),
+    DEBIT_CARD("Debit card"),
+    CREDIT_CARD("Credit card"),
     CASH("Cash")
 }
 

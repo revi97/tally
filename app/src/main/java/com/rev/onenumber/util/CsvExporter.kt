@@ -2,6 +2,7 @@ package com.rev.onenumber.util
 
 import com.rev.onenumber.data.AppCurrency
 import com.rev.onenumber.data.EntryType
+import com.rev.onenumber.data.SpendCategory
 import com.rev.onenumber.data.SpendEntity
 import java.math.BigDecimal
 import java.time.Instant
@@ -26,7 +27,11 @@ object CsvExporter {
             val time = zoned.toLocalTime().format(timeFormatter)
             val amount = BigDecimal(spend.amountPaise).movePointLeft(2).toPlainString()
             val typeLabel = if (spend.entryType == EntryType.ADD_MONEY) "add_money" else "spend"
-            val categoryLabel = if (spend.entryType == EntryType.ADD_MONEY) "Money added" else spend.category.label
+            val categoryLabel = when {
+                spend.entryType == EntryType.ADD_MONEY -> "Money added"
+                spend.category == SpendCategory.OTHER && spend.note.isNotBlank() -> "Other (${spend.note})"
+                else -> spend.category.label
+            }
             sb.append(spend.id)
                 .append(',')
                 .append(typeLabel)

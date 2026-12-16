@@ -32,10 +32,10 @@ class SpendRepositoryTest {
         val firstMillisToday = ZonedDateTime.of(2026, 12, 16, 0, 0, 0, 0, istZone).toInstant().toEpochMilli()
 
         repo.addMoney(1_000_000L, PaymentType.UPI, earlierThisMonth)
-        repo.addSpend(50_000L, SpendCategory.SHOPPING, PaymentType.CARD, prevMonth)
+        repo.addSpend(50_000L, SpendCategory.SHOPPING, PaymentType.DEBIT_CARD, prevMonth)
         repo.addSpend(600_000L, SpendCategory.FOOD, PaymentType.UPI, earlierThisMonth)
-        repo.addSpend(100_000L, SpendCategory.OTHER, PaymentType.CASH, lastMillisYesterday)
-        repo.addSpend(12_000L, SpendCategory.TRAVEL, PaymentType.CASH, firstMillisToday)
+        repo.addSpend(100_000L, SpendCategory.OTHER, PaymentType.CASH, lastMillisYesterday, note = "Gifts")
+        repo.addSpend(12_000L, SpendCategory.TRAVEL, PaymentType.CREDIT_CARD, firstMillisToday)
 
         val totals = repo.observeTotals(MutableStateFlow(LocalDate.of(2026, 12, 16))).first()
         assertEquals(712_000L, totals.monthPaise)
@@ -62,7 +62,7 @@ class SpendRepositoryTest {
         assertEquals(20_000L, initial.todayPaise)
         assertEquals(-10_000L, initial.balancePaise)
 
-        repo.updateSpend(SpendEntity(id2, 10_000L, SpendCategory.TRAVEL, PaymentType.CARD, ts))
+        repo.updateSpend(SpendEntity(id2, 10_000L, SpendCategory.TRAVEL, PaymentType.CREDIT_CARD, ts))
         assertEquals(22_000L, repo.getTotalsOnce(today).todayPaise)
 
         repo.deleteSpend(id1)
