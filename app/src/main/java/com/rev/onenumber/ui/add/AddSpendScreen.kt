@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import com.rev.onenumber.data.AppCurrency
 import com.rev.onenumber.data.PaymentType
 import com.rev.onenumber.data.SpendCategory
+import com.rev.onenumber.ui.theme.OneNumberTheme
 import com.rev.onenumber.util.AmountInputHelper
 import com.rev.onenumber.util.CurrencyFormatter
 
@@ -113,11 +114,12 @@ fun AddSpendScreen(
             }
 
             // Live amount readout
+            val semanticAccent = if (isAddMoney) OneNumberTheme.colors.credit else OneNumberTheme.colors.debit
             Text(
                 text = CurrencyFormatter.formatInputRupees(rawDigits, currency),
                 style = MaterialTheme.typography.displayLarge.copy(fontSize = 44.sp),
                 color = if (canSave) {
-                    MaterialTheme.colorScheme.onBackground
+                    semanticAccent
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
                 },
@@ -248,8 +250,8 @@ fun AddSpendScreen(
                         enabled = canSave,
                         shape = RoundedCornerShape(24.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                            containerColor = OneNumberTheme.colors.credit,
+                            contentColor = androidx.compose.ui.graphics.Color.White,
                             disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
                             disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
                         ),

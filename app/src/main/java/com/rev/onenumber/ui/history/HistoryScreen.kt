@@ -30,7 +30,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
-import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.automirrored.outlined.ShowChart
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Button
@@ -59,9 +59,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
@@ -73,6 +76,7 @@ import com.rev.onenumber.data.EntryType
 import com.rev.onenumber.data.PaymentType
 import com.rev.onenumber.data.SpendCategory
 import com.rev.onenumber.data.SpendEntity
+import com.rev.onenumber.ui.theme.OneNumberTheme
 import com.rev.onenumber.util.CsvShareHelper
 import com.rev.onenumber.util.CurrencyFormatter
 import com.rev.onenumber.util.DateTimeUtils
@@ -194,7 +198,7 @@ fun HistoryScreen(
                         modifier = Modifier.size(44.dp)
                     ) {
                         Icon(
-                            imageVector = if (showGraph) Icons.AutoMirrored.Outlined.FormatListBulleted else Icons.Outlined.BarChart,
+                            imageVector = if (showGraph) Icons.AutoMirrored.Outlined.FormatListBulleted else Icons.AutoMirrored.Outlined.ShowChart,
                             contentDescription = if (showGraph) "Show list" else "Show spend graph",
                             tint = if (showGraph) {
                                 MaterialTheme.colorScheme.onBackground
@@ -370,7 +374,7 @@ private fun SpendGraphSection(
         Text(
             text = CurrencyFormatter.formatPaise(totalPaise, currency),
             style = MaterialTheme.typography.headlineMedium,
-            color = MaterialTheme.colorScheme.onBackground
+            color = if (totalPaise > 0L) OneNumberTheme.colors.debit else MaterialTheme.colorScheme.onBackground
         )
 
         if (selectedBar != null) {
@@ -398,7 +402,7 @@ private fun SpendGraphSection(
                 )
             }
         } else {
-            SpendBarChart(
+            SpendLineChart(
                 bars = bars,
                 selectedIndex = selectedIndex,
                 onSelectIndex = { selectedIndex = it }
@@ -408,14 +412,14 @@ private fun SpendGraphSection(
 }
 
 @Composable
-private fun SpendBarChart(
+private fun SpendLineChart(
     bars: List<SpendBar>,
     selectedIndex: Int,
     onSelectIndex: (Int) -> Unit
 ) {
     val maxPaise = remember(bars) { bars.maxOfOrNull { it.amountPaise }?.coerceAtLeast(1L) ?: 1L }
-    val primaryColor = MaterialTheme.colorScheme.primary
-    val mutedBarColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.30f)
+    val lineColor = OneNumberTheme.colors.debit
+    val pointSurfaceColor = MaterialTheme.colorScheme.background
     val baselineColor = MaterialTheme.colorScheme.outlineVariant
 
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -435,9 +439,9 @@ private fun SpendBarChart(
         ) {
             val count = bars.size.coerceAtLeast(1)
             val slotWidth = size.width / count
-            val barWidth = (slotWidth * 0.56f).coerceIn(8f, 56f)
-            val chartBottom = size.height - 4f
-            val maxBarHeight = (chartBottom - 12f).coerceAtLeast(1f)
+            val chartTop = 16f
+            val chartBottom = size.height - 8f
+            val usableHeight = (chartBottom - chartTop).coerceAtLeast(1f)
 
             drawLine(
                 color = baselineColor,
@@ -446,17 +450,55 @@ private fun SpendBarChart(
                 strokeWidth = 2f
             )
 
-            bars.forEachIndexed { index, bar ->
-                val x = index * slotWidth + (slotWidth - barWidth) / 2f
+            val points = bars.mapIndexed { index, bar ->
+                val x = index * slotWidth + slotWidth / 2f
                 val ratio = bar.amountPaise.toFloat() / maxPaise.toFloat()
-                val barHeight = if (bar.amountPaise == 0L) 4f else (maxBarHeight * ratio).coerceAtLeast(8f)
-                val y = chartBottom - barHeight
-                drawRoundRect(
-                    color = if (index == selectedIndex) primaryColor else mutedBarColor,
-                    topLeft = Offset(x, y),
-                    size = Size(barWidth, barHeight),
-                    cornerRadius = CornerRadius(6f, 6f)
+                val y = chartBottom - (usableHeight * ratio)
+                Offset(x, y)
+            }
+
+            if (points.size >= 2) {
+                val fillPath = Path().apply {
+                    moveTo(points.first().x, chartBottom)
+                    points.forEach { pt -> lineTo(pt.x, pt.y) }
+                    lineTo(points.last().x, chartBottom)
+                    close()
+                }
+                drawPath(
+                    path = fillPath,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(lineColor.copy(alpha = 0.20f), lineColor.copy(alpha = 0.0f)),
+                        startY = chartTop,
+                        endY = chartBottom
+                    )
                 )
+
+                val linePath = Path().apply {
+                    moveTo(points.first().x, points.first().y)
+                    for (i in 1 until points.size) {
+                        lineTo(points[i].x, points[i].y)
+                    }
+                }
+                drawPath(
+                    path = linePath,
+                    color = lineColor,
+                    style = Stroke(width = 5f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                )
+            }
+
+            points.forEachIndexed { index, pt ->
+                if (index == selectedIndex) {
+                    drawLine(
+                        color = lineColor.copy(alpha = 0.25f),
+                        start = Offset(pt.x, chartTop),
+                        end = Offset(pt.x, chartBottom),
+                        strokeWidth = 2f
+                    )
+                    drawCircle(color = lineColor, radius = 11f, center = pt)
+                    drawCircle(color = pointSurfaceColor, radius = 5f, center = pt)
+                } else {
+                    drawCircle(color = lineColor.copy(alpha = 0.7f), radius = 5.5f, center = pt)
+                }
             }
         }
 
@@ -525,11 +567,7 @@ private fun HistoryRow(
         Text(
             text = amountText,
             style = MaterialTheme.typography.titleMedium,
-            color = if (isAddMoney) {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            } else {
-                MaterialTheme.colorScheme.onBackground
-            }
+            color = if (isAddMoney) OneNumberTheme.colors.credit else OneNumberTheme.colors.debit
         )
     }
 }
@@ -676,7 +714,7 @@ private fun EditSpendSheetContent(
                 Text(
                     text = "Delete",
                     style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = OneNumberTheme.colors.debit
                 )
             }
 

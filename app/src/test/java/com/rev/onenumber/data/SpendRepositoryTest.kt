@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
@@ -26,13 +27,15 @@ class SpendRepositoryTest {
         )
 
         val prevMonth = ZonedDateTime.of(2026, 11, 28, 20, 0, 0, 0, istZone).toInstant().toEpochMilli()
-        val earlierThisMonth = ZonedDateTime.of(2026, 12, 1, 9, 0, 0, 0, istZone).toInstant().toEpochMilli()
-        val todaySpend = ZonedDateTime.of(2026, 12, 16, 11, 30, 0, 0, istZone).toInstant().toEpochMilli()
+        val earlierThisMonth = ZonedDateTime.of(2026, 12, 1, 0, 0, 0, 0, istZone).toInstant().toEpochMilli()
+        val lastMillisYesterday = ZonedDateTime.of(2026, 12, 15, 23, 59, 59, 999_000_000, istZone).toInstant().toEpochMilli()
+        val firstMillisToday = ZonedDateTime.of(2026, 12, 16, 0, 0, 0, 0, istZone).toInstant().toEpochMilli()
 
         repo.addMoney(1_000_000L, PaymentType.UPI, earlierThisMonth)
         repo.addSpend(50_000L, SpendCategory.SHOPPING, PaymentType.CARD, prevMonth)
-        repo.addSpend(700_000L, SpendCategory.FOOD, PaymentType.UPI, earlierThisMonth)
-        repo.addSpend(12_000L, SpendCategory.TRAVEL, PaymentType.CASH, todaySpend)
+        repo.addSpend(600_000L, SpendCategory.FOOD, PaymentType.UPI, earlierThisMonth)
+        repo.addSpend(100_000L, SpendCategory.OTHER, PaymentType.CASH, lastMillisYesterday)
+        repo.addSpend(12_000L, SpendCategory.TRAVEL, PaymentType.CASH, firstMillisToday)
 
         val totals = repo.observeTotals(MutableStateFlow(LocalDate.of(2026, 12, 16))).first()
         assertEquals(712_000L, totals.monthPaise)
@@ -41,26 +44,45 @@ class SpendRepositoryTest {
         assertEquals(762_000L, totals.spentTotalPaise)
         assertEquals(238_000L, totals.balancePaise)
         assertTrue(totals.hasAddedMoney)
-        assertEquals(4, changedCount)
+        assertEquals(5, changedCount)
     }
 
     @Test
-    fun deletingOrUpdatingSpendUpdatesTotals() = runTest {
+    fun negativeBalanceAndDeletingOrUpdatingEntriesWork() = runTest {
         val fakeDao = FakeSpendDao()
         val repo = SpendRepository(spendDao = fakeDao, zoneIdProvider = { istZone })
         val today = LocalDate.of(2026, 12, 16)
         val ts = ZonedDateTime.of(2026, 12, 16, 12, 0, 0, 0, istZone).toInstant().toEpochMilli()
 
+        val moneyId = repo.addMoney(10_000L, PaymentType.UPI, ts)
         val id1 = repo.addSpend(12_000L, SpendCategory.FOOD, PaymentType.UPI, ts)
         val id2 = repo.addSpend(8_000L, SpendCategory.OTHER, PaymentType.CASH, ts)
 
-        assertEquals(20_000L, repo.getTotalsOnce(today).todayPaise)
+        val initial = repo.getTotalsOnce(today)
+        assertEquals(20_000L, initial.todayPaise)
+        assertEquals(-10_000L, initial.balancePaise)
 
         repo.updateSpend(SpendEntity(id2, 10_000L, SpendCategory.TRAVEL, PaymentType.CARD, ts))
         assertEquals(22_000L, repo.getTotalsOnce(today).todayPaise)
 
         repo.deleteSpend(id1)
         assertEquals(10_000L, repo.getTotalsOnce(today).todayPaise)
+        assertEquals(0L, repo.getTotalsOnce(today).balancePaise)
+
+        repo.deleteSpend(moneyId)
+        assertFalse(repo.getTotalsOnce(today).hasAddedMoney)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsZeroSpendAmount() = runTest {
+        val repo = SpendRepository(FakeSpendDao(), zoneIdProvider = { istZone })
+        repo.addSpend(0L, SpendCategory.FOOD, PaymentType.UPI)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsNegativeAddMoneyAmount() = runTest {
+        val repo = SpendRepository(FakeSpendDao(), zoneIdProvider = { istZone })
+        repo.addMoney(-100L, PaymentType.UPI)
     }
 
     private class FakeSpendDao : SpendDao {

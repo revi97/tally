@@ -1,19 +1,27 @@
 package com.rev.onenumber.ui
 
+import android.content.Context
+import android.content.Intent
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
+import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
 import com.rev.onenumber.MainActivity
 import com.rev.onenumber.OneNumberApp
+import com.rev.onenumber.data.SpendDatabase
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -25,25 +33,39 @@ import org.robolectric.annotation.Config
 class OneNumberUiFlowTest {
 
     @get:Rule
-    val composeRule = createAndroidComposeRule<MainActivity>()
+    val composeRule = createEmptyComposeRule()
+
+    @Before
+    fun resetDbBefore() {
+        SpendDatabase.resetInstanceForTests()
+    }
+
+    @After
+    fun resetDbAfter() {
+        SpendDatabase.resetInstanceForTests()
+    }
 
     @Test
-    fun endToEndAddMoneySpendUndoHistoryGraphDarkModeAndSettings() {
-        // Home starts clean with ₹ 0
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithText("Spent this month").fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onNodeWithText("Spent this month").assertIsDisplayed()
-        composeRule.onNodeWithText("Today ₹ 0").assertIsDisplayed()
+    fun endToEndAddMoneySpendUndoHistoryGraphDarkModeCurrencyAndPin() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            // Home starts clean with ₹ 0
+            composeRule.waitUntil(timeoutMillis = 5_000) {
+                composeRule.onAllNodesWithText("Spent this month").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithText("Spent this month").assertIsDisplayed()
+            composeRule.onNodeWithText("Today ₹ 0").assertIsDisplayed()
 
-        // Toggle dark mode from Home and verify saved in DataStore
-        composeRule.onNodeWithContentDescription("Switch to dark mode").performClick()
-        composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithContentDescription("Switch to light mode").fetchSemanticsNodes().isNotEmpty()
-        }
-        val app = composeRule.activity.application as OneNumberApp
-        val savedDark = runBlocking { app.settingsRepository.darkModeOverride.first() }
-        assertEquals(true, savedDark)
+            // Toggle dark mode from Home and verify saved in SQLite
+            composeRule.onNodeWithContentDescription("Switch to dark mode").performClick()
+            composeRule.waitUntil(timeoutMillis = 5_000) {
+                composeRule.onAllNodesWithContentDescription("Switch to light mode").fetchSemanticsNodes().isNotEmpty()
+            }
+            lateinit var app: OneNumberApp
+            scenario.onActivity { activity ->
+                app = activity.application as OneNumberApp
+            }
+            val savedDark = runBlocking { app.settingsRepository.darkModeOverride.first() }
+            assertEquals(true, savedDark)
 
         // Add money ₹ 1,000
         composeRule.onNodeWithText("+ Add money").performClick()
@@ -72,11 +94,12 @@ class OneNumberUiFlowTest {
             composeRule.onAllNodesWithText("Balance ₹ 1,000 · Added ₹ 1,000").fetchSemanticsNodes().isNotEmpty()
         }
 
-        // Log spend ₹ 120 via Food (UPI selected by default)
+        // Log spend ₹ 120 via Card -> Food
         composeRule.onNodeWithText("+ I spent").performClick()
         composeRule.onNodeWithText("1").performClick()
         composeRule.onNodeWithText("2").performClick()
         composeRule.onNodeWithText("0").performClick()
+        composeRule.onNodeWithText("Card").performClick()
         composeRule.onNodeWithText("Food").performClick()
 
         composeRule.waitUntil(timeoutMillis = 5_000) {
@@ -84,9 +107,9 @@ class OneNumberUiFlowTest {
         }
         composeRule.onNodeWithText("Today ₹ 120").assertIsDisplayed()
 
-        // Navigate to History -> Graph (Per day / Per month) -> Settings -> Back to History
+        // Navigate to History -> Line Graph (Per day / Per month) -> Settings -> Back to History
         composeRule.onNodeWithText("History").performClick()
-        composeRule.onNodeWithText("Food · UPI").assertIsDisplayed()
+        composeRule.onNodeWithText("Food · Card").assertIsDisplayed()
         composeRule.onNodeWithText("Money added · UPI").assertIsDisplayed()
 
         composeRule.onNodeWithContentDescription("Show spend graph").performClick()
@@ -100,27 +123,30 @@ class OneNumberUiFlowTest {
         composeRule.onNodeWithText("Daily reminder at 9 PM").assertIsDisplayed()
         composeRule.onNodeWithText("Export to CSV").assertIsDisplayed()
         composeRule.onNodeWithText("Share CSV").assertIsDisplayed()
+        composeRule.onNodeWithText("Currency").assertIsDisplayed()
         composeRule.onNodeWithText("PIN lock").assertIsDisplayed()
         composeRule.onNodeWithText("Fingerprint unlock").assertIsDisplayed()
 
-        // Back from Settings returns to History
+        // Back from Settings returns to History graph
         composeRule.onNodeWithContentDescription("Back").performClick()
         composeRule.onNodeWithText("Spend graph").assertIsDisplayed()
 
-        // Switch back to History list, edit Food ₹ 120 -> ₹ 250, then verify Home updates
+        // Switch back to History list, edit Food ₹ 120 -> ₹ 250, delete Money added
         composeRule.onNodeWithContentDescription("Show list").performClick()
-        composeRule.onNodeWithText("Food · UPI").performClick()
+        composeRule.onNodeWithText("Food · Card").performClick()
         composeRule.onNodeWithText("120").performTextReplacement("250")
         composeRule.onNodeWithText("Save").performClick()
-
         composeRule.onNodeWithText("₹ 250").assertIsDisplayed()
+
+        composeRule.onNodeWithText("Money added · UPI").performClick()
+        composeRule.onNodeWithText("Delete").performClick()
+
         composeRule.onNodeWithContentDescription("Back").performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
-            composeRule.onAllNodesWithText("Balance ₹ 750 · Added ₹ 1,000").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("Today ₹ 250").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("Today ₹ 250").assertIsDisplayed()
 
-        // Open Settings -> change currency to USD -> verify Settings & Home update
+        // Open Settings -> change currency to USD -> enable PIN 1357 -> verify on Home
         composeRule.onNodeWithContentDescription("Settings").performClick()
         composeRule.onNodeWithText("Currency").performClick()
         composeRule.onNodeWithText("$ · US Dollar").performClick()
@@ -128,7 +154,6 @@ class OneNumberUiFlowTest {
             composeRule.onAllNodesWithText("$ · US Dollar (USD)").fetchSemanticsNodes().isNotEmpty()
         }
 
-        // Enable PIN 1357 -> verify stored in SQLite
         composeRule.onNodeWithText("PIN lock").performClick()
         composeRule.onNodeWithText("Choose a 4-digit PIN").assertIsDisplayed()
         listOf("1", "3", "5", "7").forEach { composeRule.onNodeWithText(it).performClick() }
@@ -139,9 +164,63 @@ class OneNumberUiFlowTest {
         }
         assertTrue(runBlocking { app.settingsRepository.verifyPin("1357") })
 
-        // Back to Home shows USD symbol
-        composeRule.onNodeWithContentDescription("Back").performClick()
-        composeRule.onNodeWithText("$ 250").assertIsDisplayed()
-        composeRule.onNodeWithText("Today $ 250").assertIsDisplayed()
+            composeRule.onNodeWithContentDescription("Back").performClick()
+            composeRule.onNodeWithText("$ 250").assertIsDisplayed()
+            composeRule.onNodeWithText("Today $ 250").assertIsDisplayed()
+        }
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w411dp-h915dp-420dpi")
+class LockAndDeepLinkUiTest {
+
+    @get:Rule
+    val composeRule = createEmptyComposeRule()
+
+    @Before
+    fun resetDbBefore() {
+        SpendDatabase.resetInstanceForTests()
+    }
+
+    @After
+    fun resetDbAfter() {
+        SpendDatabase.resetInstanceForTests()
+    }
+
+    @Test
+    fun pinLockGatesLaunchRejectsWrongPinAndUnlocksWithCorrectPin() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val app = context.applicationContext as OneNumberApp
+        runBlocking { app.settingsRepository.setPin("2468") }
+
+        ActivityScenario.launch(MainActivity::class.java).use {
+            composeRule.waitUntil(timeoutMillis = 5_000) {
+                composeRule.onAllNodesWithText("Enter PIN").fetchSemanticsNodes().isNotEmpty()
+            }
+            listOf("0", "0", "0", "0").forEach { composeRule.onNodeWithText(it).performClick() }
+            composeRule.waitUntil(timeoutMillis = 5_000) {
+                composeRule.onAllNodesWithText("Try again").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            listOf("2", "4", "6", "8").forEach { composeRule.onNodeWithText(it).performClick() }
+            composeRule.waitUntil(timeoutMillis = 5_000) {
+                composeRule.onAllNodesWithText("Spent this month").fetchSemanticsNodes().isNotEmpty()
+            }
+        }
+    }
+
+    @Test
+    fun widgetAddIntentLaunchesDirectlyToAddSpendScreen() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val intent = Intent(context, MainActivity::class.java).apply {
+            putExtra(MainActivity.EXTRA_START_SCREEN, MainActivity.START_ADD_SPEND)
+        }
+        ActivityScenario.launch<MainActivity>(intent).use {
+            composeRule.waitUntil(timeoutMillis = 5_000) {
+                composeRule.onAllNodesWithText("Add spend").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeRule.onNodeWithText("● UPI").assertIsDisplayed()
+        }
     }
 }

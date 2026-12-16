@@ -25,6 +25,48 @@ import java.io.File
 class RoomAndSettingsIntegrationTest {
 
     @Test
+    fun sqliteDataSurvivesDatabaseCloseAndReopen() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbName = "restart_persist_${System.nanoTime()}.db"
+
+        val db1 = Room.databaseBuilder(context, SpendDatabase::class.java, dbName)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val repo1 = SpendRepository(db1.spendDao())
+            val settings1 = SettingsRepository(db1.settingsDao())
+            repo1.addMoney(500_000L, PaymentType.UPI)
+            repo1.addSpend(12_000L, SpendCategory.FOOD, PaymentType.CARD)
+            settings1.setDarkModeOverride(true)
+            settings1.setCurrency(AppCurrency.GBP)
+            settings1.setReminderEnabled(true)
+            settings1.setPin("9876")
+        } finally {
+            db1.close()
+        }
+
+        val db2 = Room.databaseBuilder(context, SpendDatabase::class.java, dbName)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val repo2 = SpendRepository(db2.spendDao())
+            val settings2 = SettingsRepository(db2.settingsDao())
+            val totals = repo2.getTotalsOnce()
+            assertEquals(12_000L, totals.monthPaise)
+            assertEquals(500_000L, totals.addedTotalPaise)
+            assertEquals(488_000L, totals.balancePaise)
+            assertEquals(true, settings2.darkModeOverride.first())
+            assertEquals(AppCurrency.GBP, settings2.currency.first())
+            assertTrue(settings2.reminderEnabled.first())
+            assertTrue(settings2.verifyPin("9876"))
+            assertFalse(settings2.verifyPin("0000"))
+        } finally {
+            db2.close()
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
     fun roomSpendsAndSettingsPersistInSqlite() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, SpendDatabase::class.java)
@@ -116,11 +158,12 @@ class RoomAndSettingsIntegrationTest {
             SpendEntity(1L, 12_000L, SpendCategory.FOOD, PaymentType.UPI, System.currentTimeMillis(), EntryType.SPEND)
         )
         val targetFile = File(context.cacheDir, "test_export.csv")
-        val wrote = CsvShareHelper.writeCsvToUri(context, Uri.fromFile(targetFile), entries)
+        val wrote = CsvShareHelper.writeCsvToUri(context, Uri.fromFile(targetFile), entries, AppCurrency.JPY)
         assertTrue(wrote)
         assertTrue(targetFile.readText().contains("1,spend,"))
+        assertTrue(targetFile.readText().contains(",JPY,"))
 
-        val shareChooser = CsvShareHelper.buildShareIntent(context, entries)
+        val shareChooser = CsvShareHelper.buildShareIntent(context, entries, AppCurrency.JPY)
         assertEquals(Intent.ACTION_CHOOSER, shareChooser.action)
     }
 }

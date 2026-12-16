@@ -5,7 +5,11 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.widget.RemoteViews
+import androidx.core.content.ContextCompat
 import com.rev.onenumber.MainActivity
 import com.rev.onenumber.R
 import com.rev.onenumber.data.AppCurrency
@@ -44,7 +48,7 @@ object SpendWidgetUpdater {
         manager.updateAppWidget(ids, views)
     }
 
-    private fun buildRemoteViews(
+    internal fun buildRemoteViews(
         context: Context,
         totals: SpendTotals,
         currency: AppCurrency
@@ -70,15 +74,39 @@ object SpendWidgetUpdater {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val bottomText = if (totals.hasAddedMoney) {
-            "Today ${CurrencyFormatter.formatPaise(totals.todayPaise, currency)} · Left ${CurrencyFormatter.formatPaise(totals.balancePaise, currency)}"
-        } else {
-            "Today ${CurrencyFormatter.formatPaise(totals.todayPaise, currency)}"
+        val debitColor = ContextCompat.getColor(context, R.color.widget_debit)
+        val creditColor = ContextCompat.getColor(context, R.color.widget_credit)
+        val primaryColor = ContextCompat.getColor(context, R.color.widget_text_primary)
+        val secondaryColor = ContextCompat.getColor(context, R.color.widget_text_secondary)
+
+        val bottomSpannable = SpannableStringBuilder().apply {
+            val todayText = "Today ${CurrencyFormatter.formatPaise(totals.todayPaise, currency)}"
+            val todayStart = length
+            append(todayText)
+            setSpan(
+                ForegroundColorSpan(if (totals.todayPaise > 0L) debitColor else secondaryColor),
+                todayStart,
+                length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            )
+            if (totals.hasAddedMoney) {
+                append(" · ")
+                val leftText = "Left ${CurrencyFormatter.formatPaise(totals.balancePaise, currency)}"
+                val leftStart = length
+                append(leftText)
+                setSpan(
+                    ForegroundColorSpan(if (totals.balancePaise >= 0L) creditColor else debitColor),
+                    leftStart,
+                    length,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+            }
         }
 
         return RemoteViews(context.packageName, R.layout.widget_spend).apply {
             setTextViewText(R.id.widget_month_amount, CurrencyFormatter.formatPaise(totals.monthPaise, currency))
-            setTextViewText(R.id.widget_today_amount, bottomText)
+            setTextColor(R.id.widget_month_amount, if (totals.monthPaise > 0L) debitColor else primaryColor)
+            setTextViewText(R.id.widget_today_amount, bottomSpannable)
             setOnClickPendingIntent(R.id.widget_root, homePendingIntent)
             setOnClickPendingIntent(R.id.widget_add_button, addPendingIntent)
         }

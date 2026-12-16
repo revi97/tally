@@ -6,10 +6,31 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+
+@Immutable
+data class OneNumberSemanticColors(
+    val credit: Color,
+    val debit: Color
+)
+
+private val LightSemanticColors = OneNumberSemanticColors(
+    credit = Color(0xFF1B7F4B),
+    debit = Color(0xFFB3261E)
+)
+
+private val DarkSemanticColors = OneNumberSemanticColors(
+    credit = Color(0xFF5AD192),
+    debit = Color(0xFFF28B82)
+)
+
+val LocalOneNumberColors = staticCompositionLocalOf { LightSemanticColors }
 
 private val LightColorScheme = lightColorScheme(
     primary = Color(0xFF111111),
@@ -100,14 +121,23 @@ private val CalmTypography = Typography(
     )
 )
 
+object OneNumberTheme {
+    val colors: OneNumberSemanticColors
+        @Composable
+        get() = LocalOneNumberColors.current
+}
+
 @Composable
 fun OneNumberTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit
 ) {
-    MaterialTheme(
-        colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme,
-        typography = CalmTypography,
-        content = content
-    )
+    val semanticColors = if (darkTheme) DarkSemanticColors else LightSemanticColors
+    CompositionLocalProvider(LocalOneNumberColors provides semanticColors) {
+        MaterialTheme(
+            colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme,
+            typography = CalmTypography,
+            content = content
+        )
+    }
 }

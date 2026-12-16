@@ -34,10 +34,15 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.rev.onenumber.data.AppCurrency
 import com.rev.onenumber.data.SpendTotals
+import com.rev.onenumber.ui.theme.OneNumberTheme
 import com.rev.onenumber.util.CurrencyFormatter
 
 @Composable
@@ -52,6 +57,9 @@ fun HomeScreen(
     onHistoryClick: () -> Unit,
     onSettingsClick: () -> Unit
 ) {
+    val creditColor = OneNumberTheme.colors.credit
+    val debitColor = OneNumberTheme.colors.debit
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
@@ -118,7 +126,7 @@ fun HomeScreen(
                     Text(
                         text = CurrencyFormatter.formatPaise(totals.monthPaise, currency),
                         style = MaterialTheme.typography.displayLarge,
-                        color = MaterialTheme.colorScheme.onBackground,
+                        color = if (totals.monthPaise > 0L) debitColor else MaterialTheme.colorScheme.onBackground,
                         textAlign = TextAlign.Center
                     )
 
@@ -127,16 +135,27 @@ fun HomeScreen(
                     Text(
                         text = "Today ${CurrencyFormatter.formatPaise(totals.todayPaise, currency)}",
                         style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (totals.todayPaise > 0L) debitColor else MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
 
                     if (totals.hasAddedMoney) {
                         Spacer(modifier = Modifier.height(10.dp))
+                        val balanceColor = if (totals.balancePaise >= 0L) creditColor else debitColor
+                        val balanceAnnotated = buildAnnotatedString {
+                            withStyle(SpanStyle(color = balanceColor, fontWeight = FontWeight.Medium)) {
+                                append("Balance ${CurrencyFormatter.formatPaise(totals.balancePaise, currency)}")
+                            }
+                            withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) {
+                                append(" · ")
+                            }
+                            withStyle(SpanStyle(color = creditColor)) {
+                                append("Added ${CurrencyFormatter.formatPaise(totals.addedTotalPaise, currency)}")
+                            }
+                        }
                         Text(
-                            text = "Balance ${CurrencyFormatter.formatPaise(totals.balancePaise, currency)} · Added ${CurrencyFormatter.formatPaise(totals.addedTotalPaise, currency)}",
+                            text = balanceAnnotated,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
                         )
                     }
@@ -165,7 +184,7 @@ fun HomeScreen(
                     OutlinedButton(
                         onClick = onAddMoneyClick,
                         shape = RoundedCornerShape(24.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        border = BorderStroke(1.dp, creditColor.copy(alpha = 0.6f)),
                         modifier = Modifier
                             .fillMaxWidth(0.76f)
                             .height(48.dp)
@@ -173,7 +192,7 @@ fun HomeScreen(
                         Text(
                             text = "+ Add money",
                             style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onBackground
+                            color = creditColor
                         )
                     }
 

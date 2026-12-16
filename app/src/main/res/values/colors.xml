@@ -6,4 +6,6 @@
     <color name="widget_text_secondary">#666666</color>
     <color name="widget_add_bg">#111111</color>
     <color name="widget_add_fg">#FFFFFF</color>
+    <color name="widget_credit">#1B7F4B</color>
+    <color name="widget_debit">#B3261E</color>
 </resources>
