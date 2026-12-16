@@ -16,6 +16,7 @@ import androidx.work.WorkerParameters
 import com.rev.onenumber.MainActivity
 import com.rev.onenumber.R
 import com.rev.onenumber.data.SettingsRepository
+import com.rev.onenumber.data.SpendDatabase
 import kotlinx.coroutines.flow.first
 
 class ReminderWorker(
@@ -24,7 +25,8 @@ class ReminderWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
-        val enabled = SettingsRepository(applicationContext).reminderEnabled.first()
+        val settingsDao = SpendDatabase.getInstance(applicationContext).settingsDao()
+        val enabled = SettingsRepository(settingsDao).reminderEnabled.first()
         if (!enabled) return Result.success()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

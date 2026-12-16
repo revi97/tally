@@ -9,18 +9,25 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [SpendEntity::class],
-    version = 2,
+    entities = [SpendEntity::class, AppSettingEntity::class],
+    version = 3,
     exportSchema = true
 )
 @TypeConverters(SpendConverters::class)
 abstract class SpendDatabase : RoomDatabase() {
     abstract fun spendDao(): SpendDao
+    abstract fun settingsDao(): SettingsDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE spends ADD COLUMN entryType TEXT NOT NULL DEFAULT 'SPEND'")
+            }
+        }
+
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `app_settings` (`key` TEXT NOT NULL, `value` TEXT NOT NULL, PRIMARY KEY(`key`))")
             }
         }
 
@@ -34,7 +41,7 @@ abstract class SpendDatabase : RoomDatabase() {
                     SpendDatabase::class.java,
                     "one_number.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { instance = it }
             }

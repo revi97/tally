@@ -15,6 +15,6 @@ class OneNumberApp : Application() {
         )
     }
     val settingsRepository: SettingsRepository by lazy {
-        SettingsRepository(this)
+        SettingsRepository(database.settingsDao())
     }
 }

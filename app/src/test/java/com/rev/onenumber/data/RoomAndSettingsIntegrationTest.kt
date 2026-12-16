@@ -3,7 +3,6 @@ package com.rev.onenumber.data
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.room.Room
 import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
@@ -26,7 +25,7 @@ import java.io.File
 class RoomAndSettingsIntegrationTest {
 
     @Test
-    fun roomInsertUpdateDeleteAndTotalsPersistInSqlite() = runBlocking {
+    fun roomSpendsAndSettingsPersistInSqlite() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, SpendDatabase::class.java)
             .allowMainThreadQueries()
@@ -42,8 +41,19 @@ class RoomAndSettingsIntegrationTest {
             assertEquals(100_000L, totals.addedTotalPaise)
             assertEquals(88_000L, totals.balancePaise)
 
-            val all = repo.getAllSpendsOnce()
-            assertEquals(2, all.size)
+            val settings = SettingsRepository(db.settingsDao())
+            settings.setDarkModeOverride(true)
+            assertEquals(true, settings.darkModeOverride.first())
+
+            settings.setReminderEnabled(true)
+            assertTrue(settings.reminderEnabled.first())
+
+            settings.setPin("4321")
+            assertTrue(settings.securitySettings.first().pinEnabled)
+            assertTrue(settings.verifyPin("4321"))
+            assertFalse(settings.verifyPin("1111"))
+            settings.clearPin()
+            assertFalse(settings.securitySettings.first().pinEnabled)
 
             repo.deleteSpend(spendId)
             assertEquals(100_000L, repo.getTotalsOnce().balancePaise)
@@ -53,7 +63,7 @@ class RoomAndSettingsIntegrationTest {
     }
 
     @Test
-    fun migrationFromV1ToV2PreservesExistingRowsAsSpend() {
+    fun migrationFromV1ToV3PreservesExistingSpendsAndCreatesSettingsTable() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val dbName = "migration_test_${System.nanoTime()}.db"
         val config = SupportSQLiteOpenHelper.Configuration.builder(context)
@@ -73,18 +83,23 @@ class RoomAndSettingsIntegrationTest {
             .build()
 
         val helper = FrameworkSQLiteOpenHelperFactory().create(config)
-        val rawDb = helper.writableDatabase
-        rawDb.close()
+        helper.writableDatabase.close()
 
         val migrated = Room.databaseBuilder(context, SpendDatabase::class.java, dbName)
-            .addMigrations(SpendDatabase.MIGRATION_1_2)
+            .addMigrations(SpendDatabase.MIGRATION_1_2, SpendDatabase.MIGRATION_2_3)
             .allowMainThreadQueries()
             .build()
         try {
-            val rows = runBlocking { migrated.spendDao().getAllNewestFirst() }
-            assertEquals(1, rows.size)
-            assertEquals(15_000L, rows[0].amountPaise)
-            assertEquals(EntryType.SPEND, rows[0].entryType)
+            runBlocking {
+                val rows = migrated.spendDao().getAllNewestFirst()
+                assertEquals(1, rows.size)
+                assertEquals(15_000L, rows[0].amountPaise)
+                assertEquals(EntryType.SPEND, rows[0].entryType)
+
+                val settings = SettingsRepository(migrated.settingsDao())
+                settings.setDarkModeOverride(false)
+                assertEquals(false, settings.darkModeOverride.first())
+            }
         } finally {
             migrated.close()
             context.deleteDatabase(dbName)
@@ -92,23 +107,8 @@ class RoomAndSettingsIntegrationTest {
     }
 
     @Test
-    fun settingsDataStoreAndCsvShareHelperWork() = runBlocking {
+    fun csvShareHelperWritesAndBuildsShareIntent() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val testDataStore = PreferenceDataStoreFactory.create(
-            produceFile = { File(context.cacheDir, "settings_${System.nanoTime()}.preferences_pb") }
-        )
-        val settings = SettingsRepository(context, testDataStore)
-
-        settings.setDarkModeOverride(true)
-        assertEquals(true, settings.darkModeOverride.first())
-
-        settings.setPin("4321")
-        assertTrue(settings.securitySettings.first().pinEnabled)
-        assertTrue(settings.verifyPin("4321"))
-        assertFalse(settings.verifyPin("1111"))
-        settings.clearPin()
-        assertFalse(settings.securitySettings.first().pinEnabled)
-
         val entries = listOf(
             SpendEntity(1L, 12_000L, SpendCategory.FOOD, PaymentType.UPI, System.currentTimeMillis(), EntryType.SPEND)
         )

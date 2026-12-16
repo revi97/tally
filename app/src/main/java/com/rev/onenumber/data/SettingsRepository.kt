@@ -1,15 +1,7 @@
 package com.rev.onenumber.data
 
-import android.content.Context
-import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.booleanPreferencesKey
-import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
 import com.rev.onenumber.util.PinHelper
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 data class SecuritySettings(
@@ -35,71 +27,63 @@ interface AppSettings {
     suspend fun setDarkModeOverride(dark: Boolean)
 }
 
-private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
-
 class SettingsRepository(
-    context: Context,
-    private val dataStore: DataStore<Preferences> = context.settingsDataStore
+    private val settingsDao: SettingsDao
 ) : AppSettings {
-    private val reminderEnabledKey = booleanPreferencesKey("daily_reminder_enabled")
-    private val pinHashKey = stringPreferencesKey("pin_hash")
-    private val pinSaltKey = stringPreferencesKey("pin_salt")
-    private val fingerprintEnabledKey = booleanPreferencesKey("fingerprint_enabled")
-    private val darkModeOverrideKey = booleanPreferencesKey("dark_mode_override")
-
-    override val reminderEnabled: Flow<Boolean> = dataStore.data.map { prefs ->
-        prefs[reminderEnabledKey] ?: false
+    private val settingsMap: Flow<Map<String, String>> = settingsDao.observeAll().map { list ->
+        list.associate { it.key to it.value }
     }
 
-    override val securitySettings: Flow<SecuritySettings> = dataStore.data.map { prefs ->
-        val hasPin = !prefs[pinHashKey].isNullOrEmpty() && !prefs[pinSaltKey].isNullOrEmpty()
-        val fp = prefs[fingerprintEnabledKey] ?: false
+    override val reminderEnabled: Flow<Boolean> = settingsMap.map { map ->
+        map[KEY_REMINDER_ENABLED]?.toBooleanStrictOrNull() ?: false
+    }
+
+    override val securitySettings: Flow<SecuritySettings> = settingsMap.map { map ->
+        val hasPin = !map[KEY_PIN_HASH].isNullOrEmpty() && !map[KEY_PIN_SALT].isNullOrEmpty()
+        val fp = map[KEY_FINGERPRINT_ENABLED]?.toBooleanStrictOrNull() ?: false
         SecuritySettings(pinEnabled = hasPin, fingerprintEnabled = fp)
     }
 
-    override val darkModeOverride: Flow<Boolean?> = dataStore.data.map { prefs ->
-        prefs[darkModeOverrideKey]
+    override val darkModeOverride: Flow<Boolean?> = settingsMap.map { map ->
+        map[KEY_DARK_MODE_OVERRIDE]?.toBooleanStrictOrNull()
     }
 
     override suspend fun setReminderEnabled(enabled: Boolean) {
-        dataStore.edit { prefs ->
-            prefs[reminderEnabledKey] = enabled
-        }
+        settingsDao.upsert(AppSettingEntity(KEY_REMINDER_ENABLED, enabled.toString()))
     }
 
     override suspend fun setPin(pin: String) {
         require(pin.length == 4 && pin.all { it.isDigit() }) { "PIN must be 4 digits" }
         val salt = PinHelper.generateSalt()
         val hash = PinHelper.hashPin(pin, salt)
-        dataStore.edit { prefs ->
-            prefs[pinSaltKey] = salt
-            prefs[pinHashKey] = hash
-        }
+        settingsDao.upsert(AppSettingEntity(KEY_PIN_SALT, salt))
+        settingsDao.upsert(AppSettingEntity(KEY_PIN_HASH, hash))
     }
 
     override suspend fun clearPin() {
-        dataStore.edit { prefs ->
-            prefs.remove(pinSaltKey)
-            prefs.remove(pinHashKey)
-        }
+        settingsDao.deleteByKey(KEY_PIN_SALT)
+        settingsDao.deleteByKey(KEY_PIN_HASH)
     }
 
     override suspend fun verifyPin(pin: String): Boolean {
-        val prefs = dataStore.data.first()
-        val salt = prefs[pinSaltKey].orEmpty()
-        val hash = prefs[pinHashKey].orEmpty()
+        val salt = settingsDao.getValue(KEY_PIN_SALT).orEmpty()
+        val hash = settingsDao.getValue(KEY_PIN_HASH).orEmpty()
         return PinHelper.verifyPin(pin, salt, hash)
     }
 
     override suspend fun setFingerprintEnabled(enabled: Boolean) {
-        dataStore.edit { prefs ->
-            prefs[fingerprintEnabledKey] = enabled
-        }
+        settingsDao.upsert(AppSettingEntity(KEY_FINGERPRINT_ENABLED, enabled.toString()))
     }
 
     override suspend fun setDarkModeOverride(dark: Boolean) {
-        dataStore.edit { prefs ->
-            prefs[darkModeOverrideKey] = dark
-        }
+        settingsDao.upsert(AppSettingEntity(KEY_DARK_MODE_OVERRIDE, dark.toString()))
+    }
+
+    private companion object {
+        const val KEY_REMINDER_ENABLED = "daily_reminder_enabled"
+        const val KEY_PIN_HASH = "pin_hash"
+        const val KEY_PIN_SALT = "pin_salt"
+        const val KEY_FINGERPRINT_ENABLED = "fingerprint_enabled"
+        const val KEY_DARK_MODE_OVERRIDE = "dark_mode_override"
     }
 }
