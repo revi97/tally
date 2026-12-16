@@ -10,5 +10,6 @@ data class SpendEntity(
     val amountPaise: Long,
     val category: SpendCategory,
     val paymentType: PaymentType,
-    val timestampMillis: Long
+    val timestampMillis: Long,
+    val entryType: EntryType = EntryType.SPEND
 )

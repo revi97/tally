@@ -1,5 +1,10 @@
 package com.rev.onenumber.data
 
+enum class EntryType {
+    SPEND,
+    ADD_MONEY
+}
+
 enum class SpendCategory(val label: String) {
     FOOD("Food"),
     TRAVEL("Travel"),
@@ -15,5 +20,10 @@ enum class PaymentType(val label: String) {
 
 data class SpendTotals(
     val monthPaise: Long = 0L,
-    val todayPaise: Long = 0L
-)
+    val todayPaise: Long = 0L,
+    val addedTotalPaise: Long = 0L,
+    val spentTotalPaise: Long = 0L
+) {
+    val balancePaise: Long get() = addedTotalPaise - spentTotalPaise
+    val hasAddedMoney: Boolean get() = addedTotalPaise > 0L
+}

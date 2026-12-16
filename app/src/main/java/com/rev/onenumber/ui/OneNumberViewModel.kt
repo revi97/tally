@@ -3,8 +3,9 @@ package com.rev.onenumber.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.rev.onenumber.data.AppSettings
 import com.rev.onenumber.data.PaymentType
-import com.rev.onenumber.data.ReminderSettings
+import com.rev.onenumber.data.SecuritySettings
 import com.rev.onenumber.data.SpendCategory
 import com.rev.onenumber.data.SpendEntity
 import com.rev.onenumber.data.SpendRepository
@@ -19,7 +20,7 @@ import java.time.LocalDate
 
 class OneNumberViewModel(
     private val spendRepository: SpendRepository,
-    private val settingsRepository: ReminderSettings,
+    private val settingsRepository: AppSettings,
     private val todayProvider: () -> LocalDate = { LocalDate.now() }
 ) : ViewModel() {
 
@@ -50,6 +51,14 @@ class OneNumberViewModel(
             initialValue = false
         )
 
+    val securitySettings: StateFlow<SecuritySettings> = settingsRepository
+        .securitySettings
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = SecuritySettings()
+        )
+
     fun refreshDate() {
         val today = todayProvider()
         if (_currentDate.value != today) {
@@ -66,6 +75,17 @@ class OneNumberViewModel(
         return spendRepository.addSpend(
             amountPaise = amountPaise,
             category = category,
+            paymentType = paymentType
+        )
+    }
+
+    suspend fun addMoney(
+        amountPaise: Long,
+        paymentType: PaymentType
+    ): Long {
+        refreshDate()
+        return spendRepository.addMoney(
+            amountPaise = amountPaise,
             paymentType = paymentType
         )
     }
@@ -88,13 +108,35 @@ class OneNumberViewModel(
         }
     }
 
+    fun setPin(pin: String) {
+        viewModelScope.launch {
+            settingsRepository.setPin(pin)
+        }
+    }
+
+    fun clearPin() {
+        viewModelScope.launch {
+            settingsRepository.clearPin()
+        }
+    }
+
+    suspend fun verifyPin(pin: String): Boolean {
+        return settingsRepository.verifyPin(pin)
+    }
+
+    fun setFingerprintEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setFingerprintEnabled(enabled)
+        }
+    }
+
     suspend fun getAllSpendsForExport(): List<SpendEntity> {
         return spendRepository.getAllSpendsOnce()
     }
 
     class Factory(
         private val spendRepository: SpendRepository,
-        private val settingsRepository: ReminderSettings
+        private val settingsRepository: AppSettings
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {

@@ -17,44 +17,79 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
+import com.rev.onenumber.data.SecuritySettings
 import com.rev.onenumber.data.SpendEntity
 import com.rev.onenumber.reminder.ReminderScheduler
+import com.rev.onenumber.ui.lock.PinDotsRow
+import com.rev.onenumber.ui.lock.PinKeypad
+import com.rev.onenumber.util.BiometricHelper
+import com.rev.onenumber.util.BiometricStatus
 import com.rev.onenumber.util.CsvExporter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
+private enum class PinFlowMode {
+    CREATE,
+    CONFIRM_CREATE,
+    VERIFY_DISABLE,
+    VERIFY_FOR_CHANGE
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     reminderEnabled: Boolean,
+    securitySettings: SecuritySettings,
     onBack: () -> Unit,
     onSetReminderEnabled: (Boolean) -> Unit,
+    onSetPin: (String) -> Unit,
+    onClearPin: () -> Unit,
+    onVerifyPin: suspend (String) -> Boolean,
+    onSetFingerprintEnabled: (Boolean) -> Unit,
+    onSuppressNextLock: () -> Unit,
     onLoadSpendsForExport: suspend () -> List<SpendEntity>
 ) {
     val context = LocalContext.current
+    val activity = context as? FragmentActivity
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+    val biometricStatus = remember { BiometricHelper.getStatus(context) }
+
+    var activePinFlow by remember { mutableStateOf<PinFlowMode?>(null) }
+    var firstEntryPin by remember { mutableStateOf("") }
+    var pinDigits by remember { mutableStateOf("") }
+    var pinHint by remember { mutableStateOf("") }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -86,7 +121,7 @@ fun SettingsScreen(
                 }.getOrDefault(false)
             }
             if (wrote) {
-                val noun = if (spends.size == 1) "spend" else "spends"
+                val noun = if (spends.size == 1) "entry" else "entries"
                 snackbarHostState.showSnackbar("Exported ${spends.size} $noun")
             } else {
                 snackbarHostState.showSnackbar("Could not save CSV file")
@@ -104,6 +139,7 @@ fun SettingsScreen(
                 .padding(innerPadding)
                 .statusBarsPadding()
                 .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
         ) {
             Row(
                 modifier = Modifier
@@ -131,6 +167,7 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(8.dp))
 
+            // Daily 9 PM reminder
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -165,6 +202,7 @@ fun SettingsScreen(
                                     onSetReminderEnabled(true)
                                     ReminderScheduler.scheduleDaily9Pm(context)
                                 } else {
+                                    onSuppressNextLock()
                                     notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                                 }
                             } else {
@@ -188,10 +226,12 @@ fun SettingsScreen(
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
             )
 
+            // Export to CSV
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable {
+                        onSuppressNextLock()
                         val defaultName = "one-number-spends-${LocalDate.now()}.csv"
                         createCsvLauncher.launch(defaultName)
                     }
@@ -214,6 +254,251 @@ fun SettingsScreen(
                 modifier = Modifier.padding(horizontal = 24.dp),
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
             )
+
+            // Security section
+            Text(
+                text = "App lock",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 22.dp, bottom = 4.dp)
+            )
+
+            // PIN Lock
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
+                    Text(
+                        text = "PIN lock",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = if (securitySettings.pinEnabled) "4-digit PIN is on" else "Require 4-digit PIN to open",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Switch(
+                    checked = securitySettings.pinEnabled,
+                    onCheckedChange = { wantPin ->
+                        pinDigits = ""
+                        firstEntryPin = ""
+                        if (wantPin) {
+                            pinHint = "Choose a 4-digit PIN"
+                            activePinFlow = PinFlowMode.CREATE
+                        } else {
+                            pinHint = "Enter current PIN to turn off"
+                            activePinFlow = PinFlowMode.VERIFY_DISABLE
+                        }
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary
+                    )
+                )
+            }
+
+            if (securitySettings.pinEnabled) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 24.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            pinDigits = ""
+                            firstEntryPin = ""
+                            pinHint = "Enter current PIN"
+                            activePinFlow = PinFlowMode.VERIFY_FOR_CHANGE
+                        }
+                        .padding(horizontal = 24.dp, vertical = 18.dp)
+                ) {
+                    Text(
+                        text = "Change PIN",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                }
+            }
+
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 24.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+            )
+
+            // Fingerprint unlock
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
+                    Text(
+                        text = "Fingerprint unlock",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = when (biometricStatus) {
+                            BiometricStatus.READY -> "Use fingerprint to open app"
+                            BiometricStatus.NOT_ENROLLED -> "Add a fingerprint in phone Settings first"
+                            BiometricStatus.UNAVAILABLE -> "Not available on this device"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Switch(
+                    checked = securitySettings.fingerprintEnabled,
+                    enabled = biometricStatus == BiometricStatus.READY || securitySettings.fingerprintEnabled,
+                    onCheckedChange = { wantFp ->
+                        if (!wantFp) {
+                            onSetFingerprintEnabled(false)
+                        } else if (activity != null && biometricStatus == BiometricStatus.READY) {
+                            onSuppressNextLock()
+                            BiometricHelper.showPrompt(
+                                activity = activity,
+                                title = "Enable fingerprint unlock",
+                                subtitle = "Confirm your fingerprint",
+                                negativeButtonText = "Cancel",
+                                onSuccess = {
+                                    onSetFingerprintEnabled(true)
+                                },
+                                onCancelOrError = {
+                                    onSetFingerprintEnabled(false)
+                                }
+                            )
+                        } else {
+                            scope.launch {
+                                snackbarHostState.showSnackbar("Fingerprint is not set up on this phone")
+                            }
+                        }
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary
+                    )
+                )
+            }
+
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 24.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+            )
+        }
+    }
+
+    val flowMode = activePinFlow
+    if (flowMode != null) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = {
+                activePinFlow = null
+                pinDigits = ""
+                firstEntryPin = ""
+            },
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 24.dp)
+                    .padding(bottom = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = pinHint,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+
+                Spacer(modifier = Modifier.height(20.dp))
+                PinDotsRow(count = pinDigits.length)
+                Spacer(modifier = Modifier.height(24.dp))
+
+                PinKeypad(
+                    showFingerprintAction = false,
+                    onDigit = { digit ->
+                        if (pinDigits.length >= 4) return@PinKeypad
+                        val next = pinDigits + digit
+                        pinDigits = next
+                        if (next.length == 4) {
+                            when (flowMode) {
+                                PinFlowMode.CREATE -> {
+                                    firstEntryPin = next
+                                    pinDigits = ""
+                                    pinHint = "Confirm your 4-digit PIN"
+                                    activePinFlow = PinFlowMode.CONFIRM_CREATE
+                                }
+
+                                PinFlowMode.CONFIRM_CREATE -> {
+                                    if (next == firstEntryPin) {
+                                        onSetPin(next)
+                                        activePinFlow = null
+                                        pinDigits = ""
+                                        firstEntryPin = ""
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar("PIN lock enabled")
+                                        }
+                                    } else {
+                                        pinDigits = ""
+                                        firstEntryPin = ""
+                                        pinHint = "PINs did not match · Choose a PIN"
+                                        activePinFlow = PinFlowMode.CREATE
+                                    }
+                                }
+
+                                PinFlowMode.VERIFY_DISABLE -> {
+                                    scope.launch {
+                                        if (onVerifyPin(next)) {
+                                            onClearPin()
+                                            activePinFlow = null
+                                            pinDigits = ""
+                                            snackbarHostState.showSnackbar("PIN lock turned off")
+                                        } else {
+                                            pinDigits = ""
+                                            pinHint = "Try again"
+                                        }
+                                    }
+                                }
+
+                                PinFlowMode.VERIFY_FOR_CHANGE -> {
+                                    scope.launch {
+                                        if (onVerifyPin(next)) {
+                                            pinDigits = ""
+                                            pinHint = "Choose a new 4-digit PIN"
+                                            activePinFlow = PinFlowMode.CREATE
+                                        } else {
+                                            pinDigits = ""
+                                            pinHint = "Try again"
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    onBackspace = {
+                        if (pinDigits.isNotEmpty()) {
+                            pinDigits = pinDigits.dropLast(1)
+                        }
+                    },
+                    onFingerprintClick = {}
+                )
+            }
         }
     }
 }

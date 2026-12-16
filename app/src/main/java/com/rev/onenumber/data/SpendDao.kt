@@ -9,11 +9,17 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface SpendDao {
-    @Query("SELECT COALESCE(SUM(amountPaise), 0) FROM spends WHERE timestampMillis >= :startMillis")
-    fun observeSumSince(startMillis: Long): Flow<Long>
+    @Query("SELECT COALESCE(SUM(amountPaise), 0) FROM spends WHERE entryType = :entryType AND timestampMillis >= :startMillis")
+    fun observeSumSince(startMillis: Long, entryType: EntryType = EntryType.SPEND): Flow<Long>
 
-    @Query("SELECT COALESCE(SUM(amountPaise), 0) FROM spends WHERE timestampMillis >= :startMillis")
-    suspend fun getSumSince(startMillis: Long): Long
+    @Query("SELECT COALESCE(SUM(amountPaise), 0) FROM spends WHERE entryType = :entryType AND timestampMillis >= :startMillis")
+    suspend fun getSumSince(startMillis: Long, entryType: EntryType = EntryType.SPEND): Long
+
+    @Query("SELECT COALESCE(SUM(amountPaise), 0) FROM spends WHERE entryType = :entryType")
+    fun observeTotalSum(entryType: EntryType): Flow<Long>
+
+    @Query("SELECT COALESCE(SUM(amountPaise), 0) FROM spends WHERE entryType = :entryType")
+    suspend fun getTotalSum(entryType: EntryType): Long
 
     @Query("SELECT * FROM spends ORDER BY timestampMillis DESC, id DESC")
     fun observeAllNewestFirst(): Flow<List<SpendEntity>>

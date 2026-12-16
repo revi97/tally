@@ -2,40 +2,50 @@ package com.rev.onenumber
 
 import android.content.Intent
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.rev.onenumber.ui.OneNumberViewModel
 import com.rev.onenumber.ui.add.AddSpendScreen
 import com.rev.onenumber.ui.history.HistoryScreen
 import com.rev.onenumber.ui.home.HomeScreen
+import com.rev.onenumber.ui.lock.LockScreen
 import com.rev.onenumber.ui.settings.SettingsScreen
 import com.rev.onenumber.ui.theme.OneNumberTheme
+import com.rev.onenumber.util.BiometricHelper
 import com.rev.onenumber.util.CurrencyFormatter
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 enum class Screen {
     HOME,
     ADD_SPEND,
+    ADD_MONEY,
     HISTORY,
     SETTINGS
 }
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     companion object {
         const val EXTRA_START_SCREEN = "start_screen"
         const val START_ADD_SPEND = "add_spend"
@@ -47,6 +57,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private var pendingStartScreen by mutableStateOf<Screen?>(null)
+    private var securityLoaded by mutableStateOf(false)
+    private var isUnlocked by mutableStateOf(true)
+    private var suppressNextBackgroundLock = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -59,85 +72,203 @@ class MainActivity : ComponentActivity() {
                 val allSpends by viewModel.allSpends.collectAsStateWithLifecycle()
                 val currentDate by viewModel.currentDate.collectAsStateWithLifecycle()
                 val reminderEnabled by viewModel.reminderEnabled.collectAsStateWithLifecycle()
+                val securitySettings by viewModel.securitySettings.collectAsStateWithLifecycle()
                 val snackbarHostState = remember { SnackbarHostState() }
                 val scope = rememberCoroutineScope()
-                var currentScreen by remember { mutableStateOf(pendingStartScreen ?: Screen.HOME) }
+
+                val backStack = remember {
+                    mutableStateListOf<Screen>().apply {
+                        add(Screen.HOME)
+                        val start = pendingStartScreen
+                        if (start != null && start != Screen.HOME) {
+                            add(start)
+                        }
+                    }
+                }
                 var undoDismissJob by remember { mutableStateOf<Job?>(null) }
+
+                LaunchedEffect(Unit) {
+                    val initialSecurity = (application as OneNumberApp)
+                        .settingsRepository
+                        .securitySettings
+                        .first()
+                    if (initialSecurity.isLockEnabled) {
+                        isUnlocked = false
+                    }
+                    securityLoaded = true
+                }
 
                 LaunchedEffect(pendingStartScreen) {
                     val requested = pendingStartScreen
                     if (requested != null) {
-                        currentScreen = requested
+                        if (backStack.lastOrNull() != requested) {
+                            if (requested == Screen.HOME) {
+                                backStack.clear()
+                                backStack.add(Screen.HOME)
+                            } else {
+                                backStack.add(requested)
+                            }
+                        }
                         pendingStartScreen = null
                     }
                 }
 
-                BackHandler(enabled = currentScreen != Screen.HOME) {
-                    currentScreen = Screen.HOME
+                val currentScreen = backStack.lastOrNull() ?: Screen.HOME
+                val navigateTo: (Screen) -> Unit = { target ->
+                    if (backStack.lastOrNull() != target) {
+                        backStack.add(target)
+                    }
+                }
+                val navigateBack: () -> Unit = {
+                    if (backStack.size > 1) {
+                        backStack.removeAt(backStack.lastIndex)
+                    }
                 }
 
-                when (currentScreen) {
-                    Screen.HOME -> {
-                        HomeScreen(
-                            totals = totals,
-                            snackbarHostState = snackbarHostState,
-                            onAddSpendClick = { currentScreen = Screen.ADD_SPEND },
-                            onHistoryClick = { currentScreen = Screen.HISTORY },
-                            onSettingsClick = { currentScreen = Screen.SETTINGS }
-                        )
-                    }
+                BackHandler(enabled = isUnlocked && backStack.size > 1) {
+                    navigateBack()
+                }
 
-                    Screen.ADD_SPEND -> {
-                        AddSpendScreen(
-                            onBack = { currentScreen = Screen.HOME },
-                            onCategorySelected = { amountPaise, paymentType, category ->
-                                scope.launch {
-                                    val savedId = viewModel.addSpend(
-                                        amountPaise = amountPaise,
-                                        category = category,
-                                        paymentType = paymentType
-                                    )
-                                    currentScreen = Screen.HOME
+                if (!securityLoaded) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.background)
+                    )
+                } else if (!isUnlocked && securitySettings.isLockEnabled) {
+                    LockScreen(
+                        securitySettings = securitySettings,
+                        onVerifyPin = viewModel::verifyPin,
+                        onRequestFingerprint = {
+                            suppressNextBackgroundLock = true
+                            BiometricHelper.showPrompt(
+                                activity = this@MainActivity,
+                                title = "Unlock One Number",
+                                subtitle = "Use your fingerprint",
+                                negativeButtonText = if (securitySettings.pinEnabled) "Use PIN" else "Cancel",
+                                onSuccess = {
+                                    suppressNextBackgroundLock = false
+                                    isUnlocked = true
+                                },
+                                onCancelOrError = {
+                                    suppressNextBackgroundLock = false
+                                }
+                            )
+                        },
+                        onUnlocked = { isUnlocked = true }
+                    )
+                } else {
+                    when (currentScreen) {
+                        Screen.HOME -> {
+                            HomeScreen(
+                                totals = totals,
+                                snackbarHostState = snackbarHostState,
+                                onAddSpendClick = { navigateTo(Screen.ADD_SPEND) },
+                                onAddMoneyClick = { navigateTo(Screen.ADD_MONEY) },
+                                onHistoryClick = { navigateTo(Screen.HISTORY) },
+                                onSettingsClick = { navigateTo(Screen.SETTINGS) }
+                            )
+                        }
 
-                                    undoDismissJob?.cancel()
-                                    snackbarHostState.currentSnackbarData?.dismiss()
-                                    val timeoutJob = launch {
-                                        delay(5_000L)
+                        Screen.ADD_SPEND -> {
+                            AddSpendScreen(
+                                isAddMoney = false,
+                                onBack = navigateBack,
+                                onSettingsClick = { navigateTo(Screen.SETTINGS) },
+                                onSaveSpend = { amountPaise, paymentType, category ->
+                                    scope.launch {
+                                        val savedId = viewModel.addSpend(
+                                            amountPaise = amountPaise,
+                                            category = category,
+                                            paymentType = paymentType
+                                        )
+                                        backStack.clear()
+                                        backStack.add(Screen.HOME)
+
+                                        undoDismissJob?.cancel()
                                         snackbarHostState.currentSnackbarData?.dismiss()
-                                    }
-                                    undoDismissJob = timeoutJob
+                                        val timeoutJob = launch {
+                                            delay(5_000L)
+                                            snackbarHostState.currentSnackbarData?.dismiss()
+                                        }
+                                        undoDismissJob = timeoutJob
 
-                                    val result = snackbarHostState.showSnackbar(
-                                        message = "Added ${CurrencyFormatter.formatPaise(amountPaise)} · ${category.label}",
-                                        actionLabel = "Undo",
-                                        duration = SnackbarDuration.Indefinite
-                                    )
-                                    timeoutJob.cancel()
-                                    if (result == SnackbarResult.ActionPerformed) {
-                                        viewModel.deleteSpend(savedId)
+                                        val result = snackbarHostState.showSnackbar(
+                                            message = "Added ${CurrencyFormatter.formatPaise(amountPaise)} · ${category.label}",
+                                            actionLabel = "Undo",
+                                            duration = SnackbarDuration.Indefinite
+                                        )
+                                        timeoutJob.cancel()
+                                        if (result == SnackbarResult.ActionPerformed) {
+                                            viewModel.deleteSpend(savedId)
+                                        }
                                     }
                                 }
-                            }
-                        )
-                    }
+                            )
+                        }
 
-                    Screen.HISTORY -> {
-                        HistoryScreen(
-                            spends = allSpends,
-                            today = currentDate,
-                            onBack = { currentScreen = Screen.HOME },
-                            onUpdateSpend = viewModel::updateSpend,
-                            onDeleteSpend = viewModel::deleteSpend
-                        )
-                    }
+                        Screen.ADD_MONEY -> {
+                            AddSpendScreen(
+                                isAddMoney = true,
+                                onBack = navigateBack,
+                                onSettingsClick = { navigateTo(Screen.SETTINGS) },
+                                onSaveSpend = { _, _, _ -> },
+                                onSaveMoney = { amountPaise, paymentType ->
+                                    scope.launch {
+                                        val savedId = viewModel.addMoney(
+                                            amountPaise = amountPaise,
+                                            paymentType = paymentType
+                                        )
+                                        backStack.clear()
+                                        backStack.add(Screen.HOME)
 
-                    Screen.SETTINGS -> {
-                        SettingsScreen(
-                            reminderEnabled = reminderEnabled,
-                            onBack = { currentScreen = Screen.HOME },
-                            onSetReminderEnabled = viewModel::setReminderEnabled,
-                            onLoadSpendsForExport = viewModel::getAllSpendsForExport
-                        )
+                                        undoDismissJob?.cancel()
+                                        snackbarHostState.currentSnackbarData?.dismiss()
+                                        val timeoutJob = launch {
+                                            delay(5_000L)
+                                            snackbarHostState.currentSnackbarData?.dismiss()
+                                        }
+                                        undoDismissJob = timeoutJob
+
+                                        val result = snackbarHostState.showSnackbar(
+                                            message = "Added ${CurrencyFormatter.formatPaise(amountPaise)} to balance",
+                                            actionLabel = "Undo",
+                                            duration = SnackbarDuration.Indefinite
+                                        )
+                                        timeoutJob.cancel()
+                                        if (result == SnackbarResult.ActionPerformed) {
+                                            viewModel.deleteSpend(savedId)
+                                        }
+                                    }
+                                }
+                            )
+                        }
+
+                        Screen.HISTORY -> {
+                            HistoryScreen(
+                                spends = allSpends,
+                                today = currentDate,
+                                onBack = navigateBack,
+                                onSettingsClick = { navigateTo(Screen.SETTINGS) },
+                                onUpdateSpend = viewModel::updateSpend,
+                                onDeleteSpend = viewModel::deleteSpend
+                            )
+                        }
+
+                        Screen.SETTINGS -> {
+                            SettingsScreen(
+                                reminderEnabled = reminderEnabled,
+                                securitySettings = securitySettings,
+                                onBack = navigateBack,
+                                onSetReminderEnabled = viewModel::setReminderEnabled,
+                                onSetPin = viewModel::setPin,
+                                onClearPin = viewModel::clearPin,
+                                onVerifyPin = viewModel::verifyPin,
+                                onSetFingerprintEnabled = viewModel::setFingerprintEnabled,
+                                onSuppressNextLock = { suppressNextBackgroundLock = true },
+                                onLoadSpendsForExport = viewModel::getAllSpendsForExport
+                            )
+                        }
                     }
                 }
             }
@@ -153,6 +284,16 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         viewModel.refreshDate()
+        suppressNextBackgroundLock = false
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations && !suppressNextBackgroundLock && securityLoaded) {
+            if (viewModel.securitySettings.value.isLockEnabled) {
+                isUnlocked = false
+            }
+        }
     }
 
     private fun parseStartScreen(intent: Intent?): Screen? {

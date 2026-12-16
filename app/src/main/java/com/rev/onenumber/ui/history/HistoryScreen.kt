@@ -1,7 +1,9 @@
 package com.rev.onenumber.ui.history
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +26,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -40,23 +45,40 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.rev.onenumber.data.EntryType
 import com.rev.onenumber.data.PaymentType
 import com.rev.onenumber.data.SpendCategory
 import com.rev.onenumber.data.SpendEntity
 import com.rev.onenumber.util.CurrencyFormatter
 import com.rev.onenumber.util.DateTimeUtils
 import com.rev.onenumber.util.HistoryGrouping
+import com.rev.onenumber.util.SpendBar
+import com.rev.onenumber.util.SpendChartHelper
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.LocalDate
 import java.time.ZoneId
+
+private enum class ChartPeriod(val label: String) {
+    DAY("Per day"),
+    MONTH("Per month")
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -64,6 +86,7 @@ fun HistoryScreen(
     spends: List<SpendEntity>,
     today: LocalDate,
     onBack: () -> Unit,
+    onSettingsClick: () -> Unit,
     onUpdateSpend: (SpendEntity) -> Unit,
     onDeleteSpend: (Long) -> Unit
 ) {
@@ -72,6 +95,7 @@ fun HistoryScreen(
         HistoryGrouping.groupByDay(spends, today, zoneId)
     }
     var editingSpend by remember { mutableStateOf<SpendEntity?>(null) }
+    var showGraph by remember { mutableStateOf(false) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background
@@ -87,33 +111,82 @@ fun HistoryScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
-                        tint = MaterialTheme.colorScheme.onBackground
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = {
+                            if (showGraph) {
+                                showGraph = false
+                            } else {
+                                onBack()
+                            }
+                        },
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                            tint = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
+                    Text(
+                        text = if (showGraph) "Spend graph" else "History",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.padding(start = 4.dp)
                     )
                 }
-                Text(
-                    text = "History",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.padding(start = 4.dp)
-                )
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = { showGraph = !showGraph },
+                        modifier = Modifier
+                            .size(44.dp)
+                            .semantics {
+                                contentDescription = if (showGraph) "Show list" else "Show spend graph"
+                            }
+                    ) {
+                        Icon(
+                            imageVector = if (showGraph) Icons.AutoMirrored.Outlined.FormatListBulleted else Icons.Outlined.BarChart,
+                            contentDescription = if (showGraph) "Show list" else "Show spend graph",
+                            tint = if (showGraph) {
+                                MaterialTheme.colorScheme.onBackground
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
+
+                    IconButton(
+                        onClick = onSettingsClick,
+                        modifier = Modifier
+                            .size(44.dp)
+                            .semantics { contentDescription = "Settings" }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Settings,
+                            contentDescription = "Settings",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
 
-            if (groups.isEmpty()) {
+            if (showGraph) {
+                SpendGraphSection(
+                    spends = spends,
+                    today = today,
+                    zoneId = zoneId
+                )
+            } else if (groups.isEmpty()) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "No spends yet",
+                        text = "No entries yet",
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -181,11 +254,205 @@ fun HistoryScreen(
 }
 
 @Composable
+private fun SpendGraphSection(
+    spends: List<SpendEntity>,
+    today: LocalDate,
+    zoneId: ZoneId
+) {
+    var period by remember { mutableStateOf(ChartPeriod.DAY) }
+    val bars = remember(spends, today, period) {
+        when (period) {
+            ChartPeriod.DAY -> SpendChartHelper.buildDailyBars(spends, today, daysCount = 14, zoneId = zoneId)
+            ChartPeriod.MONTH -> SpendChartHelper.buildMonthlyBars(spends, today, monthsCount = 6, zoneId = zoneId)
+        }
+    }
+    var selectedIndex by remember(period, bars.size) {
+        mutableIntStateOf((bars.size - 1).coerceAtLeast(0))
+    }
+
+    val totalPaise = remember(bars) { bars.sumOf { it.amountPaise } }
+    val selectedBar = bars.getOrNull(selectedIndex)
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 24.dp, vertical = 12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            ChartPeriod.entries.forEach { option ->
+                val selected = period == option
+                Surface(
+                    onClick = { period = option },
+                    shape = RoundedCornerShape(16.dp),
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant
+                    },
+                    border = if (selected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = option.label,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.onPrimary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(24.dp))
+
+        Text(
+            text = if (period == ChartPeriod.DAY) "Last 14 days" else "Last 6 months",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = CurrencyFormatter.formatPaise(totalPaise),
+            style = MaterialTheme.typography.headlineMedium,
+            color = MaterialTheme.colorScheme.onBackground
+        )
+
+        if (selectedBar != null) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "${selectedBar.fullLabel} · ${CurrencyFormatter.formatPaise(selectedBar.amountPaise)}",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        Spacer(modifier = Modifier.height(28.dp))
+
+        if (totalPaise == 0L) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(220.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "No spends in this period",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else {
+            SpendBarChart(
+                bars = bars,
+                selectedIndex = selectedIndex,
+                onSelectIndex = { selectedIndex = it }
+            )
+        }
+    }
+}
+
+@Composable
+private fun SpendBarChart(
+    bars: List<SpendBar>,
+    selectedIndex: Int,
+    onSelectIndex: (Int) -> Unit
+) {
+    val maxPaise = remember(bars) { bars.maxOfOrNull { it.amountPaise }?.coerceAtLeast(1L) ?: 1L }
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val mutedBarColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.30f)
+    val baselineColor = MaterialTheme.colorScheme.outlineVariant
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(220.dp)
+                .pointerInput(bars) {
+                    detectTapGestures { offset ->
+                        if (bars.isNotEmpty() && size.width > 0) {
+                            val slotWidth = size.width.toFloat() / bars.size
+                            val idx = (offset.x / slotWidth).toInt().coerceIn(0, bars.lastIndex)
+                            onSelectIndex(idx)
+                        }
+                    }
+                }
+        ) {
+            val count = bars.size.coerceAtLeast(1)
+            val slotWidth = size.width / count
+            val barWidth = (slotWidth * 0.56f).coerceIn(8f, 56f)
+            val chartBottom = size.height - 4f
+            val maxBarHeight = (chartBottom - 12f).coerceAtLeast(1f)
+
+            drawLine(
+                color = baselineColor,
+                start = Offset(0f, chartBottom),
+                end = Offset(size.width, chartBottom),
+                strokeWidth = 2f
+            )
+
+            bars.forEachIndexed { index, bar ->
+                val x = index * slotWidth + (slotWidth - barWidth) / 2f
+                val ratio = bar.amountPaise.toFloat() / maxPaise.toFloat()
+                val barHeight = if (bar.amountPaise == 0L) 4f else (maxBarHeight * ratio).coerceAtLeast(8f)
+                val y = chartBottom - barHeight
+                drawRoundRect(
+                    color = if (index == selectedIndex) primaryColor else mutedBarColor,
+                    topLeft = Offset(x, y),
+                    size = Size(barWidth, barHeight),
+                    cornerRadius = CornerRadius(6f, 6f)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Row(modifier = Modifier.fillMaxWidth()) {
+            bars.forEachIndexed { index, bar ->
+                val showLabel = bars.size <= 7 || index == 0 || index == bars.lastIndex || index == selectedIndex || index % 3 == 0
+                Text(
+                    text = if (showLabel) bar.label else "",
+                    fontSize = 11.sp,
+                    color = if (index == selectedIndex) {
+                        MaterialTheme.colorScheme.onBackground
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun HistoryRow(
     spend: SpendEntity,
     timeText: String,
     onClick: () -> Unit
 ) {
+    val isAddMoney = spend.entryType == EntryType.ADD_MONEY
+    val title = if (isAddMoney) {
+        "Money added · ${spend.paymentType.label}"
+    } else {
+        "${spend.category.label} · ${spend.paymentType.label}"
+    }
+    val amountText = if (isAddMoney) {
+        "+${CurrencyFormatter.formatPaise(spend.amountPaise)}"
+    } else {
+        CurrencyFormatter.formatPaise(spend.amountPaise)
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -196,7 +463,7 @@ private fun HistoryRow(
     ) {
         Column {
             Text(
-                text = "${spend.category.label} · ${spend.paymentType.label}",
+                text = title,
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onBackground
             )
@@ -208,9 +475,13 @@ private fun HistoryRow(
             )
         }
         Text(
-            text = CurrencyFormatter.formatPaise(spend.amountPaise),
+            text = amountText,
             style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onBackground
+            color = if (isAddMoney) {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            } else {
+                MaterialTheme.colorScheme.onBackground
+            }
         )
     }
 }
@@ -221,6 +492,7 @@ private fun EditSpendSheetContent(
     onSave: (SpendEntity) -> Unit,
     onDelete: () -> Unit
 ) {
+    val isAddMoney = spend.entryType == EntryType.ADD_MONEY
     var amountText by remember(spend) {
         mutableStateOf(
             if (spend.amountPaise % 100L == 0L) {
@@ -246,7 +518,7 @@ private fun EditSpendSheetContent(
             .padding(bottom = 28.dp)
     ) {
         Text(
-            text = "Edit spend",
+            text = if (isAddMoney) "Edit added money" else "Edit spend",
             style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onBackground
         )
@@ -270,7 +542,7 @@ private fun EditSpendSheetContent(
         Spacer(modifier = Modifier.height(16.dp))
 
         Text(
-            text = "Paid by",
+            text = if (isAddMoney) "Added via" else "Paid by",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -301,45 +573,47 @@ private fun EditSpendSheetContent(
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        if (!isAddMoney) {
+            Spacer(modifier = Modifier.height(16.dp))
 
-        Text(
-            text = "Category",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-        val rows = listOf(
-            listOf(SpendCategory.FOOD, SpendCategory.TRAVEL),
-            listOf(SpendCategory.SHOPPING, SpendCategory.OTHER)
-        )
-        rows.forEachIndexed { idx, row ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                row.forEach { option ->
-                    val selected = category == option
-                    Surface(
-                        onClick = { category = option },
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                        border = if (selected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(44.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                text = option.label,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+            Text(
+                text = "Category",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            val rows = listOf(
+                listOf(SpendCategory.FOOD, SpendCategory.TRAVEL),
+                listOf(SpendCategory.SHOPPING, SpendCategory.OTHER)
+            )
+            rows.forEachIndexed { idx, row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    row.forEach { option ->
+                        val selected = category == option
+                        Surface(
+                            onClick = { category = option },
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                            border = if (selected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(44.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = option.label,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }
+                if (idx == 0) Spacer(modifier = Modifier.height(8.dp))
             }
-            if (idx == 0) Spacer(modifier = Modifier.height(8.dp))
         }
 
         Spacer(modifier = Modifier.height(24.dp))

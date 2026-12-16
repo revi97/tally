@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 import java.time.ZoneId
@@ -15,7 +16,7 @@ class SpendRepositoryTest {
     private val istZone = ZoneId.of("Asia/Kolkata")
 
     @Test
-    fun totalsComputeMonthSinceFirstAndTodaySinceMidnight() = runTest {
+    fun totalsComputeMonthTodayAndDebitBalance() = runTest {
         val fakeDao = FakeSpendDao()
         var changedCount = 0
         val repo = SpendRepository(
@@ -28,6 +29,7 @@ class SpendRepositoryTest {
         val earlierThisMonth = ZonedDateTime.of(2026, 12, 1, 9, 0, 0, 0, istZone).toInstant().toEpochMilli()
         val todaySpend = ZonedDateTime.of(2026, 12, 16, 11, 30, 0, 0, istZone).toInstant().toEpochMilli()
 
+        repo.addMoney(1_000_000L, PaymentType.UPI, earlierThisMonth)
         repo.addSpend(50_000L, SpendCategory.SHOPPING, PaymentType.CARD, prevMonth)
         repo.addSpend(700_000L, SpendCategory.FOOD, PaymentType.UPI, earlierThisMonth)
         repo.addSpend(12_000L, SpendCategory.TRAVEL, PaymentType.CASH, todaySpend)
@@ -35,7 +37,11 @@ class SpendRepositoryTest {
         val totals = repo.observeTotals(MutableStateFlow(LocalDate.of(2026, 12, 16))).first()
         assertEquals(712_000L, totals.monthPaise)
         assertEquals(12_000L, totals.todayPaise)
-        assertEquals(3, changedCount)
+        assertEquals(1_000_000L, totals.addedTotalPaise)
+        assertEquals(762_000L, totals.spentTotalPaise)
+        assertEquals(238_000L, totals.balancePaise)
+        assertTrue(totals.hasAddedMoney)
+        assertEquals(4, changedCount)
     }
 
     @Test
@@ -61,11 +67,21 @@ class SpendRepositoryTest {
         private val items = MutableStateFlow<List<SpendEntity>>(emptyList())
         private var nextId = 1L
 
-        override fun observeSumSince(startMillis: Long): Flow<Long> =
-            items.map { list -> list.filter { it.timestampMillis >= startMillis }.sumOf { it.amountPaise } }
+        override fun observeSumSince(startMillis: Long, entryType: EntryType): Flow<Long> =
+            items.map { list ->
+                list.filter { it.entryType == entryType && it.timestampMillis >= startMillis }
+                    .sumOf { it.amountPaise }
+            }
 
-        override suspend fun getSumSince(startMillis: Long): Long =
-            items.value.filter { it.timestampMillis >= startMillis }.sumOf { it.amountPaise }
+        override suspend fun getSumSince(startMillis: Long, entryType: EntryType): Long =
+            items.value.filter { it.entryType == entryType && it.timestampMillis >= startMillis }
+                .sumOf { it.amountPaise }
+
+        override fun observeTotalSum(entryType: EntryType): Flow<Long> =
+            items.map { list -> list.filter { it.entryType == entryType }.sumOf { it.amountPaise } }
+
+        override suspend fun getTotalSum(entryType: EntryType): Long =
+            items.value.filter { it.entryType == entryType }.sumOf { it.amountPaise }
 
         override fun observeAllNewestFirst(): Flow<List<SpendEntity>> =
             items.map { list -> list.sortedWith(compareByDescending<SpendEntity> { it.timestampMillis }.thenByDescending { it.id }) }

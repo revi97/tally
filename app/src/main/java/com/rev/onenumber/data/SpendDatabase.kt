@@ -5,10 +5,12 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [SpendEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = true
 )
 @TypeConverters(SpendConverters::class)
@@ -16,6 +18,12 @@ abstract class SpendDatabase : RoomDatabase() {
     abstract fun spendDao(): SpendDao
 
     companion object {
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE spends ADD COLUMN entryType TEXT NOT NULL DEFAULT 'SPEND'")
+            }
+        }
+
         @Volatile
         private var instance: SpendDatabase? = null
 
@@ -25,7 +33,10 @@ abstract class SpendDatabase : RoomDatabase() {
                     context.applicationContext,
                     SpendDatabase::class.java,
                     "one_number.db"
-                ).build().also { instance = it }
+                )
+                    .addMigrations(MIGRATION_1_2)
+                    .build()
+                    .also { instance = it }
             }
         }
     }

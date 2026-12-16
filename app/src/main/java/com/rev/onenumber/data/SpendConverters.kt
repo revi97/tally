@@ -4,6 +4,13 @@ import androidx.room.TypeConverter
 
 class SpendConverters {
     @TypeConverter
+    fun fromEntryType(entryType: EntryType): String = entryType.name
+
+    @TypeConverter
+    fun toEntryType(value: String): EntryType =
+        EntryType.entries.firstOrNull { it.name == value } ?: EntryType.SPEND
+
+    @TypeConverter
     fun fromCategory(category: SpendCategory): String = category.name
 
     @TypeConverter

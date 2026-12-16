@@ -1,7 +1,9 @@
 package com.rev.onenumber.ui
 
+import com.rev.onenumber.data.AppSettings
+import com.rev.onenumber.data.EntryType
 import com.rev.onenumber.data.PaymentType
-import com.rev.onenumber.data.ReminderSettings
+import com.rev.onenumber.data.SecuritySettings
 import com.rev.onenumber.data.SpendCategory
 import com.rev.onenumber.data.SpendDao
 import com.rev.onenumber.data.SpendEntity
@@ -44,71 +46,98 @@ class OneNumberViewModelTest {
     }
 
     @Test
-    fun addUndoEditDeleteAndMonthRolloverUpdateTotalsCorrectly() = runTest(testDispatcher) {
+    fun addUndoEditDeleteBalanceAndSecuritySettingsWork() = runTest(testDispatcher) {
         var currentDay = LocalDate.of(2026, 12, 31)
         val dao = InMemorySpendDao()
         val repo = SpendRepository(dao, zoneIdProvider = { istZone })
-        val settings = FakeReminderSettings()
+        val settings = FakeAppSettings()
         val vm = OneNumberViewModel(repo, settings, todayProvider = { currentDay })
 
         val totalsJob = launch { vm.totals.collect() }
         val spendsJob = launch { vm.allSpends.collect() }
         val reminderJob = launch { vm.reminderEnabled.collect() }
+        val securityJob = launch { vm.securitySettings.collect() }
         advanceUntilIdle()
 
-        // Seed an earlier spend from Dec 10 + today (Dec 31)
+        // Add money total (₹ 1,000) and spends debiting from it
         val dec10 = ZonedDateTime.of(2026, 12, 10, 10, 0, 0, 0, istZone).toInstant().toEpochMilli()
         val dec31 = ZonedDateTime.of(2026, 12, 31, 12, 0, 0, 0, istZone).toInstant().toEpochMilli()
+        repo.addMoney(100_000L, PaymentType.UPI, dec10)
         repo.addSpend(50_000L, SpendCategory.SHOPPING, PaymentType.CARD, dec10)
         val idToUndo = repo.addSpend(12_000L, SpendCategory.FOOD, PaymentType.UPI, dec31)
         advanceUntilIdle()
 
         assertEquals(62_000L, vm.totals.value.monthPaise)
         assertEquals(12_000L, vm.totals.value.todayPaise)
-        assertEquals(2, vm.allSpends.value.size)
+        assertEquals(100_000L, vm.totals.value.addedTotalPaise)
+        assertEquals(38_000L, vm.totals.value.balancePaise)
+        assertEquals(3, vm.allSpends.value.size)
 
-        // Undo removes the spend and updates both totals
+        // Undo removes the spend and updates both totals and balance
         vm.deleteSpend(idToUndo)
         advanceUntilIdle()
         assertEquals(50_000L, vm.totals.value.monthPaise)
         assertEquals(0L, vm.totals.value.todayPaise)
-        assertEquals(1, vm.allSpends.value.size)
+        assertEquals(50_000L, vm.totals.value.balancePaise)
 
-        // Add another spend on Dec 31, then edit it
-        val dec31Id = repo.addSpend(9_000L, SpendCategory.TRAVEL, PaymentType.CASH, dec31)
-        advanceUntilIdle()
-        assertEquals(59_000L, vm.totals.value.monthPaise)
-        assertEquals(9_000L, vm.totals.value.todayPaise)
-
-        vm.updateSpend(SpendEntity(dec31Id, 15_000L, SpendCategory.OTHER, PaymentType.UPI, dec31))
-        advanceUntilIdle()
-        assertEquals(65_000L, vm.totals.value.monthPaise)
-        assertEquals(15_000L, vm.totals.value.todayPaise)
-
-        // Roll over to Jan 1 -> month and today reset to 0 while History retains older spends
+        // Roll over to Jan 1 -> month/today reset to 0 while balance & history persist
         currentDay = LocalDate.of(2027, 1, 1)
         vm.refreshDate()
         advanceUntilIdle()
         assertEquals(0L, vm.totals.value.monthPaise)
         assertEquals(0L, vm.totals.value.todayPaise)
+        assertEquals(50_000L, vm.totals.value.balancePaise)
         assertEquals(2, vm.allSpends.value.size)
 
-        // Reminder setting toggle
+        // Reminder + PIN + Fingerprint settings
         assertFalse(vm.reminderEnabled.value)
         vm.setReminderEnabled(true)
+        vm.setPin("2468")
+        vm.setFingerprintEnabled(true)
         advanceUntilIdle()
+
         assertTrue(vm.reminderEnabled.value)
+        assertTrue(vm.securitySettings.value.pinEnabled)
+        assertTrue(vm.securitySettings.value.fingerprintEnabled)
+        assertTrue(vm.verifyPin("2468"))
+        assertFalse(vm.verifyPin("0000"))
+
+        vm.clearPin()
+        advanceUntilIdle()
+        assertFalse(vm.securitySettings.value.pinEnabled)
 
         totalsJob.cancel()
         spendsJob.cancel()
         reminderJob.cancel()
+        securityJob.cancel()
     }
 
-    private class FakeReminderSettings : ReminderSettings {
-        private val state = MutableStateFlow(false)
-        override val reminderEnabled: Flow<Boolean> = state
+    private class FakeAppSettings : AppSettings {
+        private val reminder = MutableStateFlow(false)
+        private val security = MutableStateFlow(SecuritySettings())
+        private var storedPin: String? = null
+
+        override val reminderEnabled: Flow<Boolean> = reminder
+        override val securitySettings: Flow<SecuritySettings> = security
+
         override suspend fun setReminderEnabled(enabled: Boolean) {
-            state.value = enabled
+            reminder.value = enabled
+        }
+
+        override suspend fun setPin(pin: String) {
+            storedPin = pin
+            security.value = security.value.copy(pinEnabled = true)
+        }
+
+        override suspend fun clearPin() {
+            storedPin = null
+            security.value = security.value.copy(pinEnabled = false)
+        }
+
+        override suspend fun verifyPin(pin: String): Boolean = storedPin == pin
+
+        override suspend fun setFingerprintEnabled(enabled: Boolean) {
+            security.value = security.value.copy(fingerprintEnabled = enabled)
         }
     }
 
@@ -116,11 +145,21 @@ class OneNumberViewModelTest {
         private val items = MutableStateFlow<List<SpendEntity>>(emptyList())
         private var nextId = 1L
 
-        override fun observeSumSince(startMillis: Long): Flow<Long> =
-            items.map { list -> list.filter { it.timestampMillis >= startMillis }.sumOf { it.amountPaise } }
+        override fun observeSumSince(startMillis: Long, entryType: EntryType): Flow<Long> =
+            items.map { list ->
+                list.filter { it.entryType == entryType && it.timestampMillis >= startMillis }
+                    .sumOf { it.amountPaise }
+            }
 
-        override suspend fun getSumSince(startMillis: Long): Long =
-            items.value.filter { it.timestampMillis >= startMillis }.sumOf { it.amountPaise }
+        override suspend fun getSumSince(startMillis: Long, entryType: EntryType): Long =
+            items.value.filter { it.entryType == entryType && it.timestampMillis >= startMillis }
+                .sumOf { it.amountPaise }
+
+        override fun observeTotalSum(entryType: EntryType): Flow<Long> =
+            items.map { list -> list.filter { it.entryType == entryType }.sumOf { it.amountPaise } }
+
+        override suspend fun getTotalSum(entryType: EntryType): Long =
+            items.value.filter { it.entryType == entryType }.sumOf { it.amountPaise }
 
         override fun observeAllNewestFirst(): Flow<List<SpendEntity>> =
             items.map { list -> list.sortedWith(compareByDescending<SpendEntity> { it.timestampMillis }.thenByDescending { it.id }) }

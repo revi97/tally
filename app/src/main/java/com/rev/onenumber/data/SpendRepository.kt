@@ -20,10 +20,17 @@ class SpendRepository(
             val monthStart = DateTimeUtils.startOfMonthMillis(today, zoneId)
             val todayStart = DateTimeUtils.startOfTodayMillis(today, zoneId)
             combine(
-                spendDao.observeSumSince(monthStart),
-                spendDao.observeSumSince(todayStart)
-            ) { monthPaise, todayPaise ->
-                SpendTotals(monthPaise = monthPaise, todayPaise = todayPaise)
+                spendDao.observeSumSince(monthStart, EntryType.SPEND),
+                spendDao.observeSumSince(todayStart, EntryType.SPEND),
+                spendDao.observeTotalSum(EntryType.ADD_MONEY),
+                spendDao.observeTotalSum(EntryType.SPEND)
+            ) { monthPaise, todayPaise, addedTotalPaise, spentTotalPaise ->
+                SpendTotals(
+                    monthPaise = monthPaise,
+                    todayPaise = todayPaise,
+                    addedTotalPaise = addedTotalPaise,
+                    spentTotalPaise = spentTotalPaise
+                )
             }
         }
     }
@@ -33,8 +40,10 @@ class SpendRepository(
         val monthStart = DateTimeUtils.startOfMonthMillis(today, zoneId)
         val todayStart = DateTimeUtils.startOfTodayMillis(today, zoneId)
         return SpendTotals(
-            monthPaise = spendDao.getSumSince(monthStart),
-            todayPaise = spendDao.getSumSince(todayStart)
+            monthPaise = spendDao.getSumSince(monthStart, EntryType.SPEND),
+            todayPaise = spendDao.getSumSince(todayStart, EntryType.SPEND),
+            addedTotalPaise = spendDao.getTotalSum(EntryType.ADD_MONEY),
+            spentTotalPaise = spendDao.getTotalSum(EntryType.SPEND)
         )
     }
 
@@ -54,7 +63,27 @@ class SpendRepository(
                 amountPaise = amountPaise,
                 category = category,
                 paymentType = paymentType,
-                timestampMillis = timestampMillis
+                timestampMillis = timestampMillis,
+                entryType = EntryType.SPEND
+            )
+        )
+        onDataChanged()
+        return id
+    }
+
+    suspend fun addMoney(
+        amountPaise: Long,
+        paymentType: PaymentType = PaymentType.UPI,
+        timestampMillis: Long = System.currentTimeMillis()
+    ): Long {
+        require(amountPaise > 0L) { "Amount must be positive" }
+        val id = spendDao.insert(
+            SpendEntity(
+                amountPaise = amountPaise,
+                category = SpendCategory.OTHER,
+                paymentType = paymentType,
+                timestampMillis = timestampMillis,
+                entryType = EntryType.ADD_MONEY
             )
         )
         onDataChanged()

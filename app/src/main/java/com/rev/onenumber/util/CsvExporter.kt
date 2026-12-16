@@ -1,5 +1,6 @@
 package com.rev.onenumber.util
 
+import com.rev.onenumber.data.EntryType
 import com.rev.onenumber.data.SpendEntity
 import java.math.BigDecimal
 import java.time.Instant
@@ -16,13 +17,17 @@ object CsvExporter {
         zoneId: ZoneId = ZoneId.systemDefault()
     ): String {
         val sb = StringBuilder()
-        sb.appendLine("id,date,time,amount_inr,amount_paise,category,payment_type")
+        sb.appendLine("id,type,date,time,amount_inr,amount_paise,category,payment_type")
         for (spend in spends) {
             val zoned = Instant.ofEpochMilli(spend.timestampMillis).atZone(zoneId)
             val date = zoned.toLocalDate().format(dateFormatter)
             val time = zoned.toLocalTime().format(timeFormatter)
             val amountInr = BigDecimal(spend.amountPaise).movePointLeft(2).toPlainString()
+            val typeLabel = if (spend.entryType == EntryType.ADD_MONEY) "add_money" else "spend"
+            val categoryLabel = if (spend.entryType == EntryType.ADD_MONEY) "Money added" else spend.category.label
             sb.append(spend.id)
+                .append(',')
+                .append(typeLabel)
                 .append(',')
                 .append(date)
                 .append(',')
@@ -32,7 +37,7 @@ object CsvExporter {
                 .append(',')
                 .append(spend.amountPaise)
                 .append(',')
-                .append(escapeCsv(spend.category.label))
+                .append(escapeCsv(categoryLabel))
                 .append(',')
                 .append(escapeCsv(spend.paymentType.label))
                 .append('\n')
