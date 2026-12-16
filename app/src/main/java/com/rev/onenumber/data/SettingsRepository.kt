@@ -9,16 +9,21 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
+interface ReminderSettings {
+    val reminderEnabled: Flow<Boolean>
+    suspend fun setReminderEnabled(enabled: Boolean)
+}
+
 private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
 
-class SettingsRepository(private val context: Context) {
+class SettingsRepository(private val context: Context) : ReminderSettings {
     private val reminderEnabledKey = booleanPreferencesKey("daily_reminder_enabled")
 
-    val reminderEnabled: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
+    override val reminderEnabled: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
         prefs[reminderEnabledKey] ?: false
     }
 
-    suspend fun setReminderEnabled(enabled: Boolean) {
+    override suspend fun setReminderEnabled(enabled: Boolean) {
         context.settingsDataStore.edit { prefs ->
             prefs[reminderEnabledKey] = enabled
         }

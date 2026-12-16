@@ -2,4 +2,9 @@
 <resources>
     <string name="app_name">One Number</string>
     <string name="widget_description">Shows your monthly and daily spend totals</string>
+    <string name="widget_month_label">Spent this month</string>
+    <string name="widget_add_cd">Add spend</string>
+    <string name="widget_add_symbol">+</string>
+    <string name="widget_zero_amount">₹ 0</string>
+    <string name="widget_zero_today">Today ₹ 0</string>
 </resources>

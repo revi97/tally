@@ -20,7 +20,7 @@
             android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
-            android:text="Spent this month"
+            android:text="@string/widget_month_label"
             android:textColor="@color/widget_text_secondary"
             android:textSize="12sp" />
 
@@ -29,9 +29,9 @@
             android:layout_width="32dp"
             android:layout_height="32dp"
             android:background="@drawable/widget_add_bg"
-            android:contentDescription="Add spend"
+            android:contentDescription="@string/widget_add_cd"
             android:gravity="center"
-            android:text="+"
+            android:text="@string/widget_add_symbol"
             android:textColor="@color/widget_add_fg"
             android:textSize="18sp"
             android:textStyle="bold" />
@@ -42,13 +42,15 @@
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:ellipsize="end"
+        android:autoSizeMaxTextSize="28sp"
+        android:autoSizeMinTextSize="14sp"
+        android:autoSizeStepGranularity="2sp"
+        android:autoSizeTextType="uniform"
         android:fontFeatureSettings="tnum"
         android:gravity="center_vertical"
         android:maxLines="1"
-        android:text="₹ 0"
+        android:text="@string/widget_zero_amount"
         android:textColor="@color/widget_text_primary"
-        android:textSize="28sp"
         android:textStyle="bold" />
 
     <TextView
@@ -58,7 +60,7 @@
         android:ellipsize="end"
         android:fontFeatureSettings="tnum"
         android:maxLines="1"
-        android:text="Today ₹ 0"
+        android:text="@string/widget_zero_today"
         android:textColor="@color/widget_text_secondary"
         android:textSize="13sp" />
 </LinearLayout>

@@ -4,7 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.rev.onenumber.data.PaymentType
-import com.rev.onenumber.data.SettingsRepository
+import com.rev.onenumber.data.ReminderSettings
 import com.rev.onenumber.data.SpendCategory
 import com.rev.onenumber.data.SpendEntity
 import com.rev.onenumber.data.SpendRepository
@@ -19,10 +19,11 @@ import java.time.LocalDate
 
 class OneNumberViewModel(
     private val spendRepository: SpendRepository,
-    private val settingsRepository: SettingsRepository
+    private val settingsRepository: ReminderSettings,
+    private val todayProvider: () -> LocalDate = { LocalDate.now() }
 ) : ViewModel() {
 
-    private val _currentDate = MutableStateFlow(LocalDate.now())
+    private val _currentDate = MutableStateFlow(todayProvider())
     val currentDate: StateFlow<LocalDate> = _currentDate.asStateFlow()
 
     val totals: StateFlow<SpendTotals> = spendRepository
@@ -50,7 +51,7 @@ class OneNumberViewModel(
         )
 
     fun refreshDate() {
-        val today = LocalDate.now()
+        val today = todayProvider()
         if (_currentDate.value != today) {
             _currentDate.value = today
         }
@@ -93,7 +94,7 @@ class OneNumberViewModel(
 
     class Factory(
         private val spendRepository: SpendRepository,
-        private val settingsRepository: SettingsRepository
+        private val settingsRepository: ReminderSettings
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {

@@ -54,8 +54,9 @@ fun AddSpendScreen(
 ) {
     var rawDigits by remember { mutableStateOf("") }
     var selectedPaymentType by remember { mutableStateOf(PaymentType.UPI) }
+    var isSaving by remember { mutableStateOf(false) }
     val amountPaise = AmountInputHelper.toPaise(rawDigits)
-    val canSave = amountPaise > 0L
+    val canSave = amountPaise > 0L && !isSaving
     val haptic = LocalHapticFeedback.current
 
     Surface(
@@ -224,6 +225,7 @@ fun AddSpendScreen(
                             Button(
                                 onClick = {
                                     if (canSave) {
+                                        isSaving = true
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         onCategorySelected(amountPaise, selectedPaymentType, category)
                                     }
