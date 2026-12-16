@@ -1,0 +1,74 @@
+package com.rev.onenumber.data
+
+import com.rev.onenumber.util.DateTimeUtils
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import java.time.LocalDate
+import java.time.ZoneId
+
+class SpendRepository(
+    private val spendDao: SpendDao,
+    private val zoneIdProvider: () -> ZoneId = { ZoneId.systemDefault() },
+    private val onDataChanged: () -> Unit = {}
+) {
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observeTotals(currentDateFlow: Flow<LocalDate>): Flow<SpendTotals> {
+        return currentDateFlow.flatMapLatest { today ->
+            val zoneId = zoneIdProvider()
+            val monthStart = DateTimeUtils.startOfMonthMillis(today, zoneId)
+            val todayStart = DateTimeUtils.startOfTodayMillis(today, zoneId)
+            combine(
+                spendDao.observeSumSince(monthStart),
+                spendDao.observeSumSince(todayStart)
+            ) { monthPaise, todayPaise ->
+                SpendTotals(monthPaise = monthPaise, todayPaise = todayPaise)
+            }
+        }
+    }
+
+    suspend fun getTotalsOnce(today: LocalDate = LocalDate.now(zoneIdProvider())): SpendTotals {
+        val zoneId = zoneIdProvider()
+        val monthStart = DateTimeUtils.startOfMonthMillis(today, zoneId)
+        val todayStart = DateTimeUtils.startOfTodayMillis(today, zoneId)
+        return SpendTotals(
+            monthPaise = spendDao.getSumSince(monthStart),
+            todayPaise = spendDao.getSumSince(todayStart)
+        )
+    }
+
+    fun observeAllSpends(): Flow<List<SpendEntity>> = spendDao.observeAllNewestFirst()
+
+    suspend fun getAllSpendsOnce(): List<SpendEntity> = spendDao.getAllNewestFirst()
+
+    suspend fun addSpend(
+        amountPaise: Long,
+        category: SpendCategory,
+        paymentType: PaymentType,
+        timestampMillis: Long = System.currentTimeMillis()
+    ): Long {
+        require(amountPaise > 0L) { "Amount must be positive" }
+        val id = spendDao.insert(
+            SpendEntity(
+                amountPaise = amountPaise,
+                category = category,
+                paymentType = paymentType,
+                timestampMillis = timestampMillis
+            )
+        )
+        onDataChanged()
+        return id
+    }
+
+    suspend fun updateSpend(spend: SpendEntity) {
+        require(spend.amountPaise > 0L) { "Amount must be positive" }
+        spendDao.update(spend)
+        onDataChanged()
+    }
+
+    suspend fun deleteSpend(id: Long) {
+        spendDao.deleteById(id)
+        onDataChanged()
+    }
+}
