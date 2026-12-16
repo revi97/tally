@@ -1,6 +1,7 @@
 package com.rev.onenumber.ui
 
 import com.rev.onenumber.Screen
+import com.rev.onenumber.data.AppCurrency
 import com.rev.onenumber.data.AppSettings
 import com.rev.onenumber.data.DarkModeState
 import com.rev.onenumber.data.EntryType
@@ -125,8 +126,10 @@ class OneNumberViewModelTest {
         assertEquals(true, vm.darkModeState.value?.overrideDark)
 
         vm.setDarkMode(false)
+        vm.setCurrency(AppCurrency.USD)
         advanceUntilIdle()
         assertEquals(false, vm.darkModeState.value?.overrideDark)
+        assertEquals(AppCurrency.USD, vm.currency.value)
 
         totalsJob.cancel()
         spendsJob.cancel()
@@ -139,11 +142,13 @@ class OneNumberViewModelTest {
         private val reminder = MutableStateFlow(false)
         private val security = MutableStateFlow(SecuritySettings())
         private val darkMode = MutableStateFlow<Boolean?>(null)
+        private val selectedCurrency = MutableStateFlow(AppCurrency.INR)
         private var storedPin: String? = null
 
         override val reminderEnabled: Flow<Boolean> = reminder
         override val securitySettings: Flow<SecuritySettings> = security
         override val darkModeOverride: Flow<Boolean?> = darkMode
+        override val currency: Flow<AppCurrency> = selectedCurrency
 
         override suspend fun setReminderEnabled(enabled: Boolean) {
             reminder.value = enabled
@@ -167,6 +172,10 @@ class OneNumberViewModelTest {
 
         override suspend fun setDarkModeOverride(dark: Boolean) {
             darkMode.value = dark
+        }
+
+        override suspend fun setCurrency(currency: AppCurrency) {
+            selectedCurrency.value = currency
         }
     }
 

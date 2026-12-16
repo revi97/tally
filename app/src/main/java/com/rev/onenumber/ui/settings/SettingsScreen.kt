@@ -23,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.semantics.Role
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -48,6 +49,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import com.rev.onenumber.data.AppCurrency
 import com.rev.onenumber.data.SecuritySettings
 import com.rev.onenumber.data.SpendEntity
 import com.rev.onenumber.reminder.ReminderScheduler
@@ -69,9 +71,11 @@ private enum class PinFlowMode {
 @Composable
 fun SettingsScreen(
     reminderEnabled: Boolean,
+    currency: AppCurrency,
     securitySettings: SecuritySettings,
     onBack: () -> Unit,
     onSetReminderEnabled: (Boolean) -> Unit,
+    onSetCurrency: (AppCurrency) -> Unit,
     onSetPin: (String) -> Unit,
     onClearPin: () -> Unit,
     onVerifyPin: suspend (String) -> Boolean,
@@ -85,6 +89,7 @@ fun SettingsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val biometricStatus = remember { BiometricHelper.getStatus(context) }
 
+    var showCurrencyPicker by remember { mutableStateOf(false) }
     var activePinFlow by remember { mutableStateOf<PinFlowMode?>(null) }
     var firstEntryPin by remember { mutableStateOf("") }
     var pinDigits by remember { mutableStateOf("") }
@@ -111,7 +116,7 @@ fun SettingsScreen(
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             val spends = onLoadSpendsForExport()
-            val wrote = CsvShareHelper.writeCsvToUri(context, uri, spends)
+            val wrote = CsvShareHelper.writeCsvToUri(context, uri, spends, currency)
             if (wrote) {
                 val noun = if (spends.size == 1) "entry" else "entries"
                 snackbarHostState.showSnackbar("Exported ${spends.size} $noun")
@@ -258,7 +263,7 @@ fun SettingsScreen(
                     .clickable {
                         scope.launch {
                             val spends = onLoadSpendsForExport()
-                            val shareIntent = CsvShareHelper.buildShareIntent(context, spends)
+                            val shareIntent = CsvShareHelper.buildShareIntent(context, spends, currency)
                             onSuppressNextLock()
                             runCatching { context.startActivity(shareIntent) }
                                 .onFailure { snackbarHostState.showSnackbar("No app available to share CSV") }
@@ -274,6 +279,31 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = "Send CSV via another app",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 24.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+            )
+
+            // Currency
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { showCurrencyPicker = true }
+                    .padding(horizontal = 24.dp, vertical = 20.dp)
+            ) {
+                Text(
+                    text = "Currency",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "${currency.symbol} · ${currency.displayName} (${currency.code})",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -539,6 +569,64 @@ fun SettingsScreen(
                     },
                     onFingerprintClick = {}
                 )
+            }
+        }
+    }
+
+    if (showCurrencyPicker) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showCurrencyPicker = false },
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(bottom = 24.dp)
+            ) {
+                Text(
+                    text = "Currency",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
+                )
+                AppCurrency.entries.forEach { option ->
+                    val selected = option == currency
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                onSetCurrency(option)
+                                showCurrencyPicker = false
+                            }
+                            .padding(horizontal = 24.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                text = "${option.symbol} · ${option.displayName}",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                            Text(
+                                text = option.code,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (selected) {
+                            Icon(
+                                imageVector = Icons.Outlined.Check,
+                                contentDescription = "Selected",
+                                tint = MaterialTheme.colorScheme.onBackground
+                            )
+                        }
+                    }
+                }
             }
         }
     }

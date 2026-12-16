@@ -68,6 +68,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.rev.onenumber.data.AppCurrency
 import com.rev.onenumber.data.EntryType
 import com.rev.onenumber.data.PaymentType
 import com.rev.onenumber.data.SpendCategory
@@ -94,6 +95,7 @@ private enum class ChartPeriod(val label: String) {
 fun HistoryScreen(
     spends: List<SpendEntity>,
     today: LocalDate,
+    currency: AppCurrency = AppCurrency.INR,
     onBack: () -> Unit,
     onSettingsClick: () -> Unit,
     onSuppressNextLock: () -> Unit,
@@ -119,7 +121,7 @@ fun HistoryScreen(
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            val wrote = CsvShareHelper.writeCsvToUri(context, uri, spends)
+            val wrote = CsvShareHelper.writeCsvToUri(context, uri, spends, currency)
             if (wrote) {
                 val noun = if (spends.size == 1) "entry" else "entries"
                 snackbarHostState.showSnackbar("Exported ${spends.size} $noun")
@@ -219,6 +221,7 @@ fun HistoryScreen(
                 SpendGraphSection(
                     spends = spends,
                     today = today,
+                    currency = currency,
                     zoneId = zoneId
                 )
             } else if (groups.isEmpty()) {
@@ -257,6 +260,7 @@ fun HistoryScreen(
                         ) { spend ->
                             HistoryRow(
                                 spend = spend,
+                                currency = currency,
                                 timeText = DateTimeUtils.formatTime(spend.timestampMillis, zoneId),
                                 onClick = { editingSpend = spend }
                             )
@@ -281,6 +285,7 @@ fun HistoryScreen(
         ) {
             EditSpendSheetContent(
                 spend = target,
+                currency = currency,
                 onSave = { updated ->
                     onUpdateSpend(updated)
                     editingSpend = null
@@ -298,6 +303,7 @@ fun HistoryScreen(
 private fun SpendGraphSection(
     spends: List<SpendEntity>,
     today: LocalDate,
+    currency: AppCurrency,
     zoneId: ZoneId
 ) {
     var period by remember { mutableStateOf(ChartPeriod.DAY) }
@@ -362,7 +368,7 @@ private fun SpendGraphSection(
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = CurrencyFormatter.formatPaise(totalPaise),
+            text = CurrencyFormatter.formatPaise(totalPaise, currency),
             style = MaterialTheme.typography.headlineMedium,
             color = MaterialTheme.colorScheme.onBackground
         )
@@ -370,7 +376,7 @@ private fun SpendGraphSection(
         if (selectedBar != null) {
             Spacer(modifier = Modifier.height(8.dp))
             Text(
-                text = "${selectedBar.fullLabel} · ${CurrencyFormatter.formatPaise(selectedBar.amountPaise)}",
+                text = "${selectedBar.fullLabel} · ${CurrencyFormatter.formatPaise(selectedBar.amountPaise, currency)}",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -479,6 +485,7 @@ private fun SpendBarChart(
 @Composable
 private fun HistoryRow(
     spend: SpendEntity,
+    currency: AppCurrency,
     timeText: String,
     onClick: () -> Unit
 ) {
@@ -489,9 +496,9 @@ private fun HistoryRow(
         "${spend.category.label} · ${spend.paymentType.label}"
     }
     val amountText = if (isAddMoney) {
-        "+${CurrencyFormatter.formatPaise(spend.amountPaise)}"
+        "+${CurrencyFormatter.formatPaise(spend.amountPaise, currency)}"
     } else {
-        CurrencyFormatter.formatPaise(spend.amountPaise)
+        CurrencyFormatter.formatPaise(spend.amountPaise, currency)
     }
 
     Row(
@@ -530,6 +537,7 @@ private fun HistoryRow(
 @Composable
 private fun EditSpendSheetContent(
     spend: SpendEntity,
+    currency: AppCurrency,
     onSave: (SpendEntity) -> Unit,
     onDelete: () -> Unit
 ) {
@@ -573,7 +581,7 @@ private fun EditSpendSheetContent(
                     amountText = next
                 }
             },
-            prefix = { Text("₹ ") },
+            prefix = { Text("${currency.symbol} ") },
             label = { Text("Amount") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),

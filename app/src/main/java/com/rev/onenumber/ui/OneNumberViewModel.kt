@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.rev.onenumber.Screen
+import com.rev.onenumber.data.AppCurrency
 import com.rev.onenumber.data.AppSettings
 import com.rev.onenumber.data.DarkModeState
 import com.rev.onenumber.data.PaymentType
@@ -71,6 +72,14 @@ class OneNumberViewModel(
             scope = viewModelScope,
             started = SharingStarted.Eagerly,
             initialValue = null
+        )
+
+    val currency: StateFlow<AppCurrency> = settingsRepository
+        .currency
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = AppCurrency.INR
         )
 
     private val _isUnlocked = MutableStateFlow(false)
@@ -199,6 +208,12 @@ class OneNumberViewModel(
     fun setDarkMode(dark: Boolean) {
         viewModelScope.launch {
             settingsRepository.setDarkModeOverride(dark)
+        }
+    }
+
+    fun setCurrency(currency: AppCurrency) {
+        viewModelScope.launch {
+            settingsRepository.setCurrency(currency)
         }
     }
 

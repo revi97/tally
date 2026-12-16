@@ -89,6 +89,7 @@ class MainActivity : FragmentActivity() {
                 val allSpends by viewModel.allSpends.collectAsStateWithLifecycle()
                 val currentDate by viewModel.currentDate.collectAsStateWithLifecycle()
                 val reminderEnabled by viewModel.reminderEnabled.collectAsStateWithLifecycle()
+                val currency by viewModel.currency.collectAsStateWithLifecycle()
                 val snackbarHostState = remember { SnackbarHostState() }
                 val scope = rememberCoroutineScope()
                 val saveableStateHolder = rememberSaveableStateHolder()
@@ -143,6 +144,7 @@ class MainActivity : FragmentActivity() {
                         Screen.HOME -> {
                             HomeScreen(
                                 totals = totals,
+                                currency = currency,
                                 isDarkTheme = isDarkTheme,
                                 snackbarHostState = snackbarHostState,
                                 onToggleDarkMode = { viewModel.setDarkMode(!isDarkTheme) },
@@ -155,6 +157,7 @@ class MainActivity : FragmentActivity() {
 
                         Screen.ADD_SPEND -> {
                             AddSpendScreen(
+                                currency = currency,
                                 isAddMoney = false,
                                 onBack = { viewModel.navigateBack() },
                                 onSettingsClick = { viewModel.navigateTo(Screen.SETTINGS) },
@@ -176,7 +179,7 @@ class MainActivity : FragmentActivity() {
                                         undoDismissJob = timeoutJob
 
                                         val result = snackbarHostState.showSnackbar(
-                                            message = "Added ${CurrencyFormatter.formatPaise(amountPaise)} · ${category.label}",
+                                            message = "Added ${CurrencyFormatter.formatPaise(amountPaise, currency)} · ${category.label}",
                                             actionLabel = "Undo",
                                             duration = SnackbarDuration.Indefinite
                                         )
@@ -191,6 +194,7 @@ class MainActivity : FragmentActivity() {
 
                         Screen.ADD_MONEY -> {
                             AddSpendScreen(
+                                currency = currency,
                                 isAddMoney = true,
                                 onBack = { viewModel.navigateBack() },
                                 onSettingsClick = { viewModel.navigateTo(Screen.SETTINGS) },
@@ -212,7 +216,7 @@ class MainActivity : FragmentActivity() {
                                         undoDismissJob = timeoutJob
 
                                         val result = snackbarHostState.showSnackbar(
-                                            message = "Added ${CurrencyFormatter.formatPaise(amountPaise)} to balance",
+                                            message = "Added ${CurrencyFormatter.formatPaise(amountPaise, currency)} to balance",
                                             actionLabel = "Undo",
                                             duration = SnackbarDuration.Indefinite
                                         )
@@ -230,6 +234,7 @@ class MainActivity : FragmentActivity() {
                                 HistoryScreen(
                                     spends = allSpends,
                                     today = currentDate,
+                                    currency = currency,
                                     onBack = { viewModel.navigateBack() },
                                     onSettingsClick = { viewModel.navigateTo(Screen.SETTINGS) },
                                     onSuppressNextLock = { suppressNextBackgroundLock = true },
@@ -242,9 +247,11 @@ class MainActivity : FragmentActivity() {
                         Screen.SETTINGS -> {
                             SettingsScreen(
                                 reminderEnabled = reminderEnabled,
+                                currency = currency,
                                 securitySettings = currentSecurity,
                                 onBack = { viewModel.navigateBack() },
                                 onSetReminderEnabled = viewModel::setReminderEnabled,
+                                onSetCurrency = viewModel::setCurrency,
                                 onSetPin = viewModel::setPin,
                                 onClearPin = viewModel::clearPin,
                                 onVerifyPin = viewModel::verifyPin,

@@ -48,6 +48,9 @@ class RoomAndSettingsIntegrationTest {
             settings.setReminderEnabled(true)
             assertTrue(settings.reminderEnabled.first())
 
+            settings.setCurrency(AppCurrency.EUR)
+            assertEquals(AppCurrency.EUR, settings.currency.first())
+
             settings.setPin("4321")
             assertTrue(settings.securitySettings.first().pinEnabled)
             assertTrue(settings.verifyPin("4321"))

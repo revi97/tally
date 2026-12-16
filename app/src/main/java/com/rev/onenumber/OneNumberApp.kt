@@ -15,6 +15,9 @@ class OneNumberApp : Application() {
         )
     }
     val settingsRepository: SettingsRepository by lazy {
-        SettingsRepository(database.settingsDao())
+        SettingsRepository(
+            settingsDao = database.settingsDao(),
+            onDisplaySettingChanged = { SpendWidgetUpdater.refreshAllAsync(this) }
+        )
     }
 }

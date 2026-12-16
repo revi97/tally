@@ -8,6 +8,8 @@ import android.content.Intent
 import android.widget.RemoteViews
 import com.rev.onenumber.MainActivity
 import com.rev.onenumber.R
+import com.rev.onenumber.data.AppCurrency
+import com.rev.onenumber.data.SettingsRepository
 import com.rev.onenumber.data.SpendDatabase
 import com.rev.onenumber.data.SpendRepository
 import com.rev.onenumber.data.SpendTotals
@@ -15,6 +17,7 @@ import com.rev.onenumber.util.CurrencyFormatter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 object SpendWidgetUpdater {
@@ -34,15 +37,17 @@ object SpendWidgetUpdater {
         )
         if (ids.isEmpty()) return
 
-        val dao = SpendDatabase.getInstance(context).spendDao()
-        val totals = SpendRepository(dao).getTotalsOnce()
-        val views = buildRemoteViews(context, totals)
+        val db = SpendDatabase.getInstance(context)
+        val totals = SpendRepository(db.spendDao()).getTotalsOnce()
+        val currency = SettingsRepository(db.settingsDao()).currency.first()
+        val views = buildRemoteViews(context, totals, currency)
         manager.updateAppWidget(ids, views)
     }
 
     private fun buildRemoteViews(
         context: Context,
-        totals: SpendTotals
+        totals: SpendTotals,
+        currency: AppCurrency
     ): RemoteViews {
         val homeIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -66,13 +71,13 @@ object SpendWidgetUpdater {
         )
 
         val bottomText = if (totals.hasAddedMoney) {
-            "Today ${CurrencyFormatter.formatPaise(totals.todayPaise)} · Left ${CurrencyFormatter.formatPaise(totals.balancePaise)}"
+            "Today ${CurrencyFormatter.formatPaise(totals.todayPaise, currency)} · Left ${CurrencyFormatter.formatPaise(totals.balancePaise, currency)}"
         } else {
-            "Today ${CurrencyFormatter.formatPaise(totals.todayPaise)}"
+            "Today ${CurrencyFormatter.formatPaise(totals.todayPaise, currency)}"
         }
 
         return RemoteViews(context.packageName, R.layout.widget_spend).apply {
-            setTextViewText(R.id.widget_month_amount, CurrencyFormatter.formatPaise(totals.monthPaise))
+            setTextViewText(R.id.widget_month_amount, CurrencyFormatter.formatPaise(totals.monthPaise, currency))
             setTextViewText(R.id.widget_today_amount, bottomText)
             setOnClickPendingIntent(R.id.widget_root, homePendingIntent)
             setOnClickPendingIntent(R.id.widget_add_button, addPendingIntent)

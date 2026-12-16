@@ -36,12 +36,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.rev.onenumber.data.AppCurrency
 import com.rev.onenumber.data.SpendTotals
 import com.rev.onenumber.util.CurrencyFormatter
 
 @Composable
 fun HomeScreen(
     totals: SpendTotals,
+    currency: AppCurrency,
     isDarkTheme: Boolean,
     snackbarHostState: SnackbarHostState,
     onToggleDarkMode: () -> Unit,
@@ -114,7 +116,7 @@ fun HomeScreen(
                     Spacer(modifier = Modifier.height(12.dp))
 
                     Text(
-                        text = CurrencyFormatter.formatPaise(totals.monthPaise),
+                        text = CurrencyFormatter.formatPaise(totals.monthPaise, currency),
                         style = MaterialTheme.typography.displayLarge,
                         color = MaterialTheme.colorScheme.onBackground,
                         textAlign = TextAlign.Center
@@ -123,7 +125,7 @@ fun HomeScreen(
                     Spacer(modifier = Modifier.height(20.dp))
 
                     Text(
-                        text = "Today ${CurrencyFormatter.formatPaise(totals.todayPaise)}",
+                        text = "Today ${CurrencyFormatter.formatPaise(totals.todayPaise, currency)}",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
@@ -132,7 +134,7 @@ fun HomeScreen(
                     if (totals.hasAddedMoney) {
                         Spacer(modifier = Modifier.height(10.dp))
                         Text(
-                            text = "Balance ${CurrencyFormatter.formatPaise(totals.balancePaise)} · Added ${CurrencyFormatter.formatPaise(totals.addedTotalPaise)}",
+                            text = "Balance ${CurrencyFormatter.formatPaise(totals.balancePaise, currency)} · Added ${CurrencyFormatter.formatPaise(totals.addedTotalPaise, currency)}",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center

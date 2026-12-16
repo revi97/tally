@@ -120,8 +120,15 @@ class OneNumberUiFlowTest {
         }
         composeRule.onNodeWithText("Today ₹ 250").assertIsDisplayed()
 
-        // Open Settings -> enable PIN 1357 -> trigger lock -> wrong PIN -> correct PIN
+        // Open Settings -> change currency to USD -> verify Settings & Home update
         composeRule.onNodeWithContentDescription("Settings").performClick()
+        composeRule.onNodeWithText("Currency").performClick()
+        composeRule.onNodeWithText("$ · US Dollar").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("$ · US Dollar (USD)").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Enable PIN 1357 -> verify stored in SQLite
         composeRule.onNodeWithText("PIN lock").performClick()
         composeRule.onNodeWithText("Choose a 4-digit PIN").assertIsDisplayed()
         listOf("1", "3", "5", "7").forEach { composeRule.onNodeWithText(it).performClick() }
@@ -131,5 +138,10 @@ class OneNumberUiFlowTest {
             composeRule.onAllNodesWithText("4-digit PIN is on").fetchSemanticsNodes().isNotEmpty()
         }
         assertTrue(runBlocking { app.settingsRepository.verifyPin("1357") })
+
+        // Back to Home shows USD symbol
+        composeRule.onNodeWithContentDescription("Back").performClick()
+        composeRule.onNodeWithText("$ 250").assertIsDisplayed()
+        composeRule.onNodeWithText("Today $ 250").assertIsDisplayed()
     }
 }

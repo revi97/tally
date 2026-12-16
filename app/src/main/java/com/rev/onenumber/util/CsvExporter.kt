@@ -1,5 +1,6 @@
 package com.rev.onenumber.util
 
+import com.rev.onenumber.data.AppCurrency
 import com.rev.onenumber.data.EntryType
 import com.rev.onenumber.data.SpendEntity
 import java.math.BigDecimal
@@ -14,15 +15,16 @@ object CsvExporter {
 
     fun buildCsv(
         spends: List<SpendEntity>,
+        currency: AppCurrency = AppCurrency.INR,
         zoneId: ZoneId = ZoneId.systemDefault()
     ): String {
         val sb = StringBuilder()
-        sb.appendLine("id,type,date,time,amount_inr,amount_paise,category,payment_type")
+        sb.appendLine("id,type,date,time,currency,amount,amount_minor,category,payment_type")
         for (spend in spends) {
             val zoned = Instant.ofEpochMilli(spend.timestampMillis).atZone(zoneId)
             val date = zoned.toLocalDate().format(dateFormatter)
             val time = zoned.toLocalTime().format(timeFormatter)
-            val amountInr = BigDecimal(spend.amountPaise).movePointLeft(2).toPlainString()
+            val amount = BigDecimal(spend.amountPaise).movePointLeft(2).toPlainString()
             val typeLabel = if (spend.entryType == EntryType.ADD_MONEY) "add_money" else "spend"
             val categoryLabel = if (spend.entryType == EntryType.ADD_MONEY) "Money added" else spend.category.label
             sb.append(spend.id)
@@ -33,7 +35,9 @@ object CsvExporter {
                 .append(',')
                 .append(time)
                 .append(',')
-                .append(amountInr)
+                .append(currency.code)
+                .append(',')
+                .append(amount)
                 .append(',')
                 .append(spend.amountPaise)
                 .append(',')

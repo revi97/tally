@@ -1,33 +1,45 @@
 package com.rev.onenumber.util
 
+import com.rev.onenumber.data.AppCurrency
+
 object CurrencyFormatter {
-    fun formatPaise(amountPaise: Long): String {
+    fun formatPaise(
+        amountPaise: Long,
+        currency: AppCurrency = AppCurrency.INR
+    ): String {
         val negative = amountPaise < 0L
         val absPaise = kotlin.math.abs(amountPaise)
-        val wholeRupees = absPaise / 100L
-        val remainderPaise = absPaise % 100L
+        val wholeUnits = absPaise / 100L
+        val remainderSubunits = absPaise % 100L
 
-        val formattedWhole = formatIndianInteger(wholeRupees)
-        val prefix = if (negative) "-₹ " else "₹ "
-        return if (remainderPaise == 0L) {
+        val formattedWhole = formatInteger(wholeUnits, currency.usesIndianGrouping)
+        val prefix = if (negative) "-${currency.symbol} " else "${currency.symbol} "
+        return if (remainderSubunits == 0L) {
             "$prefix$formattedWhole"
         } else {
-            val paiseSuffix = remainderPaise.toString().padStart(2, '0')
-            "$prefix$formattedWhole.$paiseSuffix"
+            val subunitSuffix = remainderSubunits.toString().padStart(2, '0')
+            "$prefix$formattedWhole.$subunitSuffix"
         }
     }
 
-    fun formatInputRupees(rawDigits: String): String {
+    fun formatInputRupees(
+        rawDigits: String,
+        currency: AppCurrency = AppCurrency.INR
+    ): String {
         val value = rawDigits.toLongOrNull() ?: 0L
-        return "₹ ${formatIndianInteger(value)}"
+        return "${currency.symbol} ${formatInteger(value, currency.usesIndianGrouping)}"
     }
 
-    private fun formatIndianInteger(value: Long): String {
+    private fun formatInteger(value: Long, indianGrouping: Boolean): String {
         val digits = value.toString()
         if (digits.length <= 3) return digits
-        val lastThree = digits.takeLast(3)
-        val rest = digits.dropLast(3)
-        val groupedRest = rest.reversed().chunked(2).joinToString(",").reversed()
-        return "$groupedRest,$lastThree"
+        return if (indianGrouping) {
+            val lastThree = digits.takeLast(3)
+            val rest = digits.dropLast(3)
+            val groupedRest = rest.reversed().chunked(2).joinToString(",").reversed()
+            "$groupedRest,$lastThree"
+        } else {
+            digits.reversed().chunked(3).joinToString(",").reversed()
+        }
     }
 }

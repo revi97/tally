@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.rev.onenumber.data.AppCurrency
 import com.rev.onenumber.data.PaymentType
 import com.rev.onenumber.data.SpendCategory
 import com.rev.onenumber.util.AmountInputHelper
@@ -48,6 +49,7 @@ import com.rev.onenumber.util.CurrencyFormatter
 
 @Composable
 fun AddSpendScreen(
+    currency: AppCurrency = AppCurrency.INR,
     isAddMoney: Boolean = false,
     onBack: () -> Unit,
     onSettingsClick: () -> Unit,
@@ -112,7 +114,7 @@ fun AddSpendScreen(
 
             // Live amount readout
             Text(
-                text = CurrencyFormatter.formatInputRupees(rawDigits),
+                text = CurrencyFormatter.formatInputRupees(rawDigits, currency),
                 style = MaterialTheme.typography.displayLarge.copy(fontSize = 44.sp),
                 color = if (canSave) {
                     MaterialTheme.colorScheme.onBackground

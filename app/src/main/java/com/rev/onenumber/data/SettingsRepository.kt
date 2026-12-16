@@ -19,16 +19,19 @@ interface AppSettings {
     val reminderEnabled: Flow<Boolean>
     val securitySettings: Flow<SecuritySettings>
     val darkModeOverride: Flow<Boolean?>
+    val currency: Flow<AppCurrency>
     suspend fun setReminderEnabled(enabled: Boolean)
     suspend fun setPin(pin: String)
     suspend fun clearPin()
     suspend fun verifyPin(pin: String): Boolean
     suspend fun setFingerprintEnabled(enabled: Boolean)
     suspend fun setDarkModeOverride(dark: Boolean)
+    suspend fun setCurrency(currency: AppCurrency)
 }
 
 class SettingsRepository(
-    private val settingsDao: SettingsDao
+    private val settingsDao: SettingsDao,
+    private val onDisplaySettingChanged: () -> Unit = {}
 ) : AppSettings {
     private val settingsMap: Flow<Map<String, String>> = settingsDao.observeAll().map { list ->
         list.associate { it.key to it.value }
@@ -46,6 +49,10 @@ class SettingsRepository(
 
     override val darkModeOverride: Flow<Boolean?> = settingsMap.map { map ->
         map[KEY_DARK_MODE_OVERRIDE]?.toBooleanStrictOrNull()
+    }
+
+    override val currency: Flow<AppCurrency> = settingsMap.map { map ->
+        AppCurrency.fromCode(map[KEY_CURRENCY_CODE])
     }
 
     override suspend fun setReminderEnabled(enabled: Boolean) {
@@ -79,11 +86,17 @@ class SettingsRepository(
         settingsDao.upsert(AppSettingEntity(KEY_DARK_MODE_OVERRIDE, dark.toString()))
     }
 
+    override suspend fun setCurrency(currency: AppCurrency) {
+        settingsDao.upsert(AppSettingEntity(KEY_CURRENCY_CODE, currency.code))
+        onDisplaySettingChanged()
+    }
+
     private companion object {
         const val KEY_REMINDER_ENABLED = "daily_reminder_enabled"
         const val KEY_PIN_HASH = "pin_hash"
         const val KEY_PIN_SALT = "pin_salt"
         const val KEY_FINGERPRINT_ENABLED = "fingerprint_enabled"
         const val KEY_DARK_MODE_OVERRIDE = "dark_mode_override"
+        const val KEY_CURRENCY_CODE = "currency_code"
     }
 }
