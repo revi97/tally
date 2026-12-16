@@ -19,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.rev.onenumber.ui.OneNumberViewModel
 import com.rev.onenumber.ui.add.AddSpendScreen
+import com.rev.onenumber.ui.history.HistoryScreen
 import com.rev.onenumber.ui.home.HomeScreen
 import com.rev.onenumber.ui.theme.OneNumberTheme
 import com.rev.onenumber.util.CurrencyFormatter
@@ -54,6 +55,8 @@ class MainActivity : ComponentActivity() {
         setContent {
             OneNumberTheme {
                 val totals by viewModel.totals.collectAsStateWithLifecycle()
+                val allSpends by viewModel.allSpends.collectAsStateWithLifecycle()
+                val currentDate by viewModel.currentDate.collectAsStateWithLifecycle()
                 val snackbarHostState = remember { SnackbarHostState() }
                 val scope = rememberCoroutineScope()
                 var currentScreen by remember { mutableStateOf(pendingStartScreen ?: Screen.HOME) }
@@ -116,7 +119,17 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    Screen.HISTORY, Screen.SETTINGS -> {
+                    Screen.HISTORY -> {
+                        HistoryScreen(
+                            spends = allSpends,
+                            today = currentDate,
+                            onBack = { currentScreen = Screen.HOME },
+                            onUpdateSpend = viewModel::updateSpend,
+                            onDeleteSpend = viewModel::deleteSpend
+                        )
+                    }
+
+                    Screen.SETTINGS -> {
                         HomeScreen(
                             totals = totals,
                             snackbarHostState = snackbarHostState,
