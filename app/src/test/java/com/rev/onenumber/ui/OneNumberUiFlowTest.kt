@@ -11,11 +11,13 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import com.rev.onenumber.MainActivity
 import com.rev.onenumber.OneNumberApp
+import com.rev.onenumber.data.ExchangeRateService
 import com.rev.onenumber.data.SpendDatabase
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -39,6 +41,10 @@ class OneNumberUiFlowTest {
     @Before
     fun resetDbBefore() {
         SpendDatabase.resetInstanceForTests()
+        val app = ApplicationProvider.getApplicationContext<Context>().applicationContext as OneNumberApp
+        app.exchangeRateService = ExchangeRateService(
+            httpGet = { """{"result":"success","rates":{"USD":1.0,"INR":85.0,"EUR":0.92}}""" }
+        )
     }
 
     @After
@@ -121,10 +127,14 @@ class OneNumberUiFlowTest {
 
         // Access Settings right from History
         composeRule.onNodeWithContentDescription("Settings").performClick()
-        composeRule.onNodeWithText("Daily reminder at 9 PM").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Daily reminder at 9:00 PM").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Reminder time").performScrollTo().performClick()
+        composeRule.onNodeWithText("Cancel").assertIsDisplayed()
+        composeRule.onNodeWithText("Save").performClick()
         composeRule.onNodeWithText("Export to CSV").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Share CSV").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Currency").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Local currency").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("PIN lock").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Fingerprint unlock").performScrollTo().assertIsDisplayed()
 
@@ -147,9 +157,17 @@ class OneNumberUiFlowTest {
             composeRule.onAllNodesWithText("Today ₹ 250").fetchSemanticsNodes().isNotEmpty()
         }
 
-        // Open Settings -> change currency to USD -> enable PIN 1357 -> verify on Home
+        // Open Settings -> search & set Local currency INR, Currency USD -> enable PIN 1357 -> verify on Home
         composeRule.onNodeWithContentDescription("Settings").performClick()
+        composeRule.onNodeWithText("Local currency").performScrollTo().performClick()
+        composeRule.onNodeWithText("Search currency or code (USD, INR...)").performTextInput("INR")
+        composeRule.onNodeWithText("₹ · Indian Rupee").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithText("₹ · Indian Rupee (INR)").fetchSemanticsNodes().isNotEmpty()
+        }
+
         composeRule.onNodeWithText("Currency").performScrollTo().performClick()
+        composeRule.onNodeWithText("Search currency or code (USD, INR...)").performTextInput("USD")
         composeRule.onNodeWithText("$ · US Dollar").performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithText("$ · US Dollar (USD)").fetchSemanticsNodes().isNotEmpty()
@@ -167,6 +185,7 @@ class OneNumberUiFlowTest {
 
             composeRule.onNodeWithContentDescription("Back").performClick()
             composeRule.onNodeWithText("$ 250").assertIsDisplayed()
+            composeRule.onNodeWithText("≈ ₹ 21,250").assertIsDisplayed()
             composeRule.onNodeWithText("Today $ 250").assertIsDisplayed()
         }
     }
@@ -182,6 +201,10 @@ class LockAndDeepLinkUiTest {
     @Before
     fun resetDbBefore() {
         SpendDatabase.resetInstanceForTests()
+        val app = ApplicationProvider.getApplicationContext<Context>().applicationContext as OneNumberApp
+        app.exchangeRateService = ExchangeRateService(
+            httpGet = { """{"result":"success","rates":{"USD":1.0,"INR":85.0,"EUR":0.92}}""" }
+        )
     }
 
     @After

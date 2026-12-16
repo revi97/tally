@@ -13,25 +13,35 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -40,7 +50,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchColors
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import com.rev.onenumber.data.AppCurrency
+import com.rev.onenumber.data.ReminderTime
 import com.rev.onenumber.data.SecuritySettings
 import com.rev.onenumber.data.SpendEntity
 import com.rev.onenumber.reminder.ReminderScheduler
@@ -66,6 +80,8 @@ import com.rev.onenumber.ui.theme.OneNumberTheme
 import com.rev.onenumber.util.BiometricHelper
 import com.rev.onenumber.util.BiometricStatus
 import com.rev.onenumber.util.CsvShareHelper
+import com.rev.onenumber.util.CurrencyConverter
+import com.rev.onenumber.util.FxRatesSnapshot
 import kotlinx.coroutines.launch
 
 private enum class PinFlowMode {
@@ -73,6 +89,11 @@ private enum class PinFlowMode {
     CONFIRM_CREATE,
     VERIFY_DISABLE,
     VERIFY_FOR_CHANGE
+}
+
+private enum class CurrencyPickerTarget {
+    ACTIVE,
+    LOCAL
 }
 
 @Composable
@@ -98,11 +119,18 @@ private fun calmSwitchColors(): SwitchColors {
 @Composable
 fun SettingsScreen(
     reminderEnabled: Boolean,
+    reminderTime: ReminderTime = ReminderTime(),
     currency: AppCurrency,
+    localCurrency: AppCurrency = currency,
+    fxRates: FxRatesSnapshot = FxRatesSnapshot(),
+    isRefreshingRates: Boolean = false,
     securitySettings: SecuritySettings,
     onBack: () -> Unit,
     onSetReminderEnabled: (Boolean) -> Unit,
+    onSetReminderTime: (Int, Int) -> Unit = { _, _ -> },
     onSetCurrency: (AppCurrency) -> Unit,
+    onSetLocalCurrency: (AppCurrency) -> Unit = {},
+    onRefreshRates: suspend () -> Boolean = { false },
     onSetPin: (String) -> Unit,
     onClearPin: () -> Unit,
     onVerifyPin: suspend (String) -> Boolean,
@@ -116,7 +144,8 @@ fun SettingsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val biometricStatus = remember { BiometricHelper.getStatus(context) }
 
-    var showCurrencyPicker by remember { mutableStateOf(false) }
+    var activeCurrencyPicker by remember { mutableStateOf<CurrencyPickerTarget?>(null) }
+    var showReminderTimePicker by remember { mutableStateOf(false) }
     var activePinFlow by remember { mutableStateOf<PinFlowMode?>(null) }
     var firstEntryPin by remember { mutableStateOf("") }
     var pinDigits by remember { mutableStateOf("") }
@@ -124,10 +153,10 @@ fun SettingsScreen(
 
     fun enableReminderAndNotify() {
         onSetReminderEnabled(true)
-        ReminderScheduler.scheduleDaily9Pm(context)
+        ReminderScheduler.scheduleDaily(context, reminderTime.hour, reminderTime.minute)
         scope.launch {
             val result = snackbarHostState.showSnackbar(
-                message = "9 PM reminder is on",
+                message = "Reminder set for ${reminderTime.formatLabel()}",
                 actionLabel = "Test"
             )
             if (result == SnackbarResult.ActionPerformed) {
@@ -252,7 +281,7 @@ fun SettingsScreen(
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
                     Text(
-                        text = "Daily reminder at 9 PM",
+                        text = "Daily reminder at ${reminderTime.formatLabel()}",
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onBackground
                     )
@@ -268,6 +297,39 @@ fun SettingsScreen(
                     checked = reminderEnabled,
                     onCheckedChange = null,
                     colors = calmSwitchColors()
+                )
+            }
+
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 24.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { showReminderTimePicker = true }
+                    .padding(horizontal = 24.dp, vertical = 18.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
+                    Text(
+                        text = "Reminder time",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = reminderTime.formatLabel(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Outlined.Schedule,
+                    contentDescription = "Change reminder time",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
@@ -377,7 +439,7 @@ fun SettingsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { showCurrencyPicker = true }
+                    .clickable { activeCurrencyPicker = CurrencyPickerTarget.ACTIVE }
                     .padding(horizontal = 24.dp, vertical = 20.dp)
             ) {
                 Text(
@@ -390,6 +452,83 @@ fun SettingsScreen(
                     text = "${currency.symbol} · ${currency.displayName} (${currency.code})",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 24.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+            )
+
+            // Local currency (conversion target)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { activeCurrencyPicker = CurrencyPickerTarget.LOCAL }
+                    .padding(horizontal = 24.dp, vertical = 20.dp)
+            ) {
+                Text(
+                    text = "Local currency",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "${localCurrency.symbol} · ${localCurrency.displayName} (${localCurrency.code})",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 24.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+            )
+
+            // Exchange rates status + manual refresh
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = !isRefreshingRates) {
+                        scope.launch {
+                            val ok = onRefreshRates()
+                            snackbarHostState.showSnackbar(
+                                if (ok) "Exchange rates updated" else "Offline — using cached rates"
+                            )
+                        }
+                    }
+                    .padding(horizontal = 24.dp, vertical = 18.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
+                    Text(
+                        text = "Exchange rates",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    val rateLabel = if (isRefreshingRates) {
+                        "Updating live rates..."
+                    } else {
+                        val unitLine = if (currency != localCurrency) {
+                            CurrencyConverter.formatUnitRate(currency, localCurrency, fxRates)
+                        } else {
+                            null
+                        }
+                        val cacheLabel = if (fxRates.isLive) "Live cached" else "Offline baseline"
+                        if (unitLine != null) "$unitLine · $cacheLabel" else "$cacheLabel · Tap to refresh"
+                    }
+                    Text(
+                        text = rateLabel,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Outlined.Refresh,
+                    contentDescription = "Refresh exchange rates",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
 
@@ -652,57 +791,192 @@ fun SettingsScreen(
         }
     }
 
-    if (showCurrencyPicker) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { showCurrencyPicker = false },
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surface
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .verticalScroll(rememberScrollState())
-                    .padding(bottom = 24.dp)
-            ) {
+    if (showReminderTimePicker) {
+        val timePickerState = rememberTimePickerState(
+            initialHour = reminderTime.hour,
+            initialMinute = reminderTime.minute,
+            is24Hour = false
+        )
+        AlertDialog(
+            onDismissRequest = { showReminderTimePicker = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = {
                 Text(
-                    text = "Currency",
+                    text = "Reminder time",
                     style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
+                    color = MaterialTheme.colorScheme.onBackground
                 )
-                AppCurrency.entries.forEach { option ->
-                    val selected = option == currency
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                onSetCurrency(option)
-                                showCurrencyPicker = false
-                            }
-                            .padding(horizontal = 24.dp, vertical = 14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(
-                                text = "${option.symbol} · ${option.displayName}",
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onBackground
-                            )
-                            Text(
-                                text = option.code,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    TimePicker(state = timePickerState)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val h = timePickerState.hour
+                        val m = timePickerState.minute
+                        onSetReminderTime(h, m)
+                        if (reminderEnabled) {
+                            ReminderScheduler.scheduleDaily(context, h, m)
+                        }
+                        showReminderTimePicker = false
+                        scope.launch {
+                            snackbarHostState.showSnackbar(
+                                "Reminder time set to ${ReminderTime(h, m).formatLabel()}"
                             )
                         }
-                        if (selected) {
+                    }
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showReminderTimePicker = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    val pickerTarget = activeCurrencyPicker
+    if (pickerTarget != null) {
+        val selected = if (pickerTarget == CurrencyPickerTarget.LOCAL) localCurrency else currency
+        val sheetTitle = if (pickerTarget == CurrencyPickerTarget.LOCAL) "Local currency" else "Currency"
+        CurrencyPickerSheet(
+            title = sheetTitle,
+            selectedCurrency = selected,
+            priorityCodes = listOf(currency.code, localCurrency.code),
+            onSelect = { option ->
+                if (pickerTarget == CurrencyPickerTarget.LOCAL) {
+                    onSetLocalCurrency(option)
+                } else {
+                    onSetCurrency(option)
+                }
+                activeCurrencyPicker = null
+            },
+            onDismiss = { activeCurrencyPicker = null }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CurrencyPickerSheet(
+    title: String,
+    selectedCurrency: AppCurrency,
+    priorityCodes: List<String>,
+    onSelect: (AppCurrency) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var searchQuery by remember { mutableStateOf("") }
+    val filteredCurrencies = remember(searchQuery, priorityCodes) {
+        AppCurrency.search(searchQuery, priorityCodes = priorityCodes)
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.85f)
+                .imePadding()
+                .navigationBarsPadding()
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
+            )
+
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                singleLine = true,
+                placeholder = { Text("Search currency or code (USD, INR...)") },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Outlined.Search,
+                        contentDescription = null
+                    )
+                },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { searchQuery = "" }) {
                             Icon(
-                                imageVector = Icons.Outlined.Check,
-                                contentDescription = "Selected",
-                                tint = MaterialTheme.colorScheme.onBackground
+                                imageVector = Icons.Outlined.Close,
+                                contentDescription = "Clear search"
                             )
+                        }
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 8.dp)
+            )
+
+            if (filteredCurrencies.isEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = "No matching currency",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                ) {
+                    items(
+                        items = filteredCurrencies,
+                        key = { it.code }
+                    ) { option ->
+                        val selected = option.code == selectedCurrency.code
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSelect(option) }
+                                .padding(horizontal = 24.dp, vertical = 14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text(
+                                    text = "${option.symbol} · ${option.displayName}",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onBackground
+                                )
+                                Text(
+                                    text = option.code,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (selected) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Check,
+                                    contentDescription = "Selected",
+                                    tint = MaterialTheme.colorScheme.onBackground
+                                )
+                            }
                         }
                     }
                 }

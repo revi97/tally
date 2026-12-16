@@ -49,11 +49,15 @@ import com.rev.onenumber.data.PaymentType
 import com.rev.onenumber.data.SpendCategory
 import com.rev.onenumber.ui.theme.OneNumberTheme
 import com.rev.onenumber.util.AmountInputHelper
+import com.rev.onenumber.util.CurrencyConverter
 import com.rev.onenumber.util.CurrencyFormatter
+import com.rev.onenumber.util.FxRatesSnapshot
 
 @Composable
 fun AddSpendScreen(
     currency: AppCurrency = AppCurrency.INR,
+    localCurrency: AppCurrency = currency,
+    fxRates: FxRatesSnapshot = FxRatesSnapshot(),
     isAddMoney: Boolean = false,
     onBack: () -> Unit,
     onSettingsClick: () -> Unit,
@@ -115,20 +119,44 @@ fun AddSpendScreen(
 
             // Live amount readout
             val semanticAccent = if (isAddMoney) OneNumberTheme.colors.credit else OneNumberTheme.colors.debit
-            Text(
-                text = CurrencyFormatter.formatInputRupees(rawDigits, currency),
-                style = MaterialTheme.typography.displayLarge.copy(fontSize = 44.sp),
-                color = if (canSave) {
-                    semanticAccent
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
-                },
-                textAlign = TextAlign.Center,
-                maxLines = 1,
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 8.dp)
-            )
+                    .padding(vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = CurrencyFormatter.formatInputRupees(rawDigits, currency),
+                    style = MaterialTheme.typography.displayLarge.copy(fontSize = 44.sp),
+                    color = if (canSave) {
+                        semanticAccent
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                    },
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                val localEquivalent = if (amountPaise > 0L) {
+                    CurrencyConverter.formatLocalEquivalent(
+                        amountPaise = amountPaise,
+                        activeCurrency = currency,
+                        localCurrency = localCurrency,
+                        snapshot = fxRates
+                    )
+                } else {
+                    null
+                }
+                if (localEquivalent != null) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "$localEquivalent (${localCurrency.code})",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
 
             // Custom large numeric keypad scaled across available height
             Column(

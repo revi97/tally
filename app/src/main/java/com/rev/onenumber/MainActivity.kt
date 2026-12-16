@@ -56,7 +56,7 @@ class MainActivity : FragmentActivity() {
 
     private val viewModel: OneNumberViewModel by viewModels {
         val app = application as OneNumberApp
-        OneNumberViewModel.Factory(app.spendRepository, app.settingsRepository)
+        OneNumberViewModel.Factory(app.spendRepository, app.settingsRepository, app.exchangeRateService)
     }
 
     private var pendingStartScreen by mutableStateOf<Screen?>(null)
@@ -94,11 +94,21 @@ class MainActivity : FragmentActivity() {
                 val allSpends by viewModel.allSpends.collectAsStateWithLifecycle()
                 val currentDate by viewModel.currentDate.collectAsStateWithLifecycle()
                 val reminderEnabled by viewModel.reminderEnabled.collectAsStateWithLifecycle()
+                val reminderTime by viewModel.reminderTime.collectAsStateWithLifecycle()
                 val currency by viewModel.currency.collectAsStateWithLifecycle()
+                val localCurrency by viewModel.localCurrency.collectAsStateWithLifecycle()
+                val fxRates by viewModel.fxRates.collectAsStateWithLifecycle()
+                val isRefreshingRates by viewModel.isRefreshingRates.collectAsStateWithLifecycle()
                 val snackbarHostState = remember { SnackbarHostState() }
                 val scope = rememberCoroutineScope()
                 val saveableStateHolder = rememberSaveableStateHolder()
                 var undoDismissJob by remember { mutableStateOf<Job?>(null) }
+
+                LaunchedEffect(currency, localCurrency) {
+                    if (currency != localCurrency) {
+                        viewModel.refreshExchangeRatesIfNeeded()
+                    }
+                }
 
                 LaunchedEffect(pendingStartScreen) {
                     val requested = pendingStartScreen
@@ -150,6 +160,8 @@ class MainActivity : FragmentActivity() {
                             HomeScreen(
                                 totals = totals,
                                 currency = currency,
+                                localCurrency = localCurrency,
+                                fxRates = fxRates,
                                 isDarkTheme = isDarkTheme,
                                 snackbarHostState = snackbarHostState,
                                 onToggleDarkMode = { viewModel.setDarkMode(!isDarkTheme) },
@@ -163,6 +175,8 @@ class MainActivity : FragmentActivity() {
                         Screen.ADD_SPEND -> {
                             AddSpendScreen(
                                 currency = currency,
+                                localCurrency = localCurrency,
+                                fxRates = fxRates,
                                 isAddMoney = false,
                                 onBack = { viewModel.navigateBack() },
                                 onSettingsClick = { viewModel.navigateTo(Screen.SETTINGS) },
@@ -200,6 +214,8 @@ class MainActivity : FragmentActivity() {
                         Screen.ADD_MONEY -> {
                             AddSpendScreen(
                                 currency = currency,
+                                localCurrency = localCurrency,
+                                fxRates = fxRates,
                                 isAddMoney = true,
                                 onBack = { viewModel.navigateBack() },
                                 onSettingsClick = { viewModel.navigateTo(Screen.SETTINGS) },
@@ -240,6 +256,8 @@ class MainActivity : FragmentActivity() {
                                     spends = allSpends,
                                     today = currentDate,
                                     currency = currency,
+                                    localCurrency = localCurrency,
+                                    fxRates = fxRates,
                                     onBack = { viewModel.navigateBack() },
                                     onSettingsClick = { viewModel.navigateTo(Screen.SETTINGS) },
                                     onSuppressNextLock = { suppressNextBackgroundLock = true },
@@ -252,11 +270,18 @@ class MainActivity : FragmentActivity() {
                         Screen.SETTINGS -> {
                             SettingsScreen(
                                 reminderEnabled = reminderEnabled,
+                                reminderTime = reminderTime,
                                 currency = currency,
+                                localCurrency = localCurrency,
+                                fxRates = fxRates,
+                                isRefreshingRates = isRefreshingRates,
                                 securitySettings = currentSecurity,
                                 onBack = { viewModel.navigateBack() },
                                 onSetReminderEnabled = viewModel::setReminderEnabled,
+                                onSetReminderTime = viewModel::setReminderTime,
                                 onSetCurrency = viewModel::setCurrency,
+                                onSetLocalCurrency = viewModel::setLocalCurrency,
+                                onRefreshRates = viewModel::refreshExchangeRatesNow,
                                 onSetPin = viewModel::setPin,
                                 onClearPin = viewModel::clearPin,
                                 onVerifyPin = viewModel::verifyPin,

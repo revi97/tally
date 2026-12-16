@@ -79,8 +79,10 @@ import com.rev.onenumber.data.SpendCategory
 import com.rev.onenumber.data.SpendEntity
 import com.rev.onenumber.ui.theme.OneNumberTheme
 import com.rev.onenumber.util.CsvShareHelper
+import com.rev.onenumber.util.CurrencyConverter
 import com.rev.onenumber.util.CurrencyFormatter
 import com.rev.onenumber.util.DateTimeUtils
+import com.rev.onenumber.util.FxRatesSnapshot
 import com.rev.onenumber.util.HistoryGrouping
 import com.rev.onenumber.util.SpendBar
 import com.rev.onenumber.util.SpendChartHelper
@@ -101,6 +103,8 @@ fun HistoryScreen(
     spends: List<SpendEntity>,
     today: LocalDate,
     currency: AppCurrency = AppCurrency.INR,
+    localCurrency: AppCurrency = currency,
+    fxRates: FxRatesSnapshot = FxRatesSnapshot(),
     onBack: () -> Unit,
     onSettingsClick: () -> Unit,
     onSuppressNextLock: () -> Unit,
@@ -226,6 +230,8 @@ fun HistoryScreen(
                     spends = spends,
                     today = today,
                     currency = currency,
+                    localCurrency = localCurrency,
+                    fxRates = fxRates,
                     zoneId = zoneId
                 )
             } else if (groups.isEmpty()) {
@@ -265,6 +271,8 @@ fun HistoryScreen(
                             HistoryRow(
                                 spend = spend,
                                 currency = currency,
+                                localCurrency = localCurrency,
+                                fxRates = fxRates,
                                 timeText = DateTimeUtils.formatTime(spend.timestampMillis, zoneId),
                                 onClick = { editingSpend = spend }
                             )
@@ -308,6 +316,8 @@ private fun SpendGraphSection(
     spends: List<SpendEntity>,
     today: LocalDate,
     currency: AppCurrency,
+    localCurrency: AppCurrency,
+    fxRates: FxRatesSnapshot,
     zoneId: ZoneId
 ) {
     var period by remember { mutableStateOf(ChartPeriod.DAY) }
@@ -376,11 +386,36 @@ private fun SpendGraphSection(
             style = MaterialTheme.typography.headlineMedium,
             color = if (totalPaise > 0L) OneNumberTheme.colors.debit else MaterialTheme.colorScheme.onBackground
         )
+        val totalLocalEq = CurrencyConverter.formatLocalEquivalent(
+            amountPaise = totalPaise,
+            activeCurrency = currency,
+            localCurrency = localCurrency,
+            snapshot = fxRates
+        )
+        if (totalLocalEq != null) {
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = totalLocalEq,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
 
         if (selectedBar != null) {
             Spacer(modifier = Modifier.height(8.dp))
+            val selectedLocalEq = CurrencyConverter.formatLocalEquivalent(
+                amountPaise = selectedBar.amountPaise,
+                activeCurrency = currency,
+                localCurrency = localCurrency,
+                snapshot = fxRates
+            )
+            val selectedText = if (selectedLocalEq != null) {
+                "${selectedBar.fullLabel} · ${CurrencyFormatter.formatPaise(selectedBar.amountPaise, currency)} ($selectedLocalEq)"
+            } else {
+                "${selectedBar.fullLabel} · ${CurrencyFormatter.formatPaise(selectedBar.amountPaise, currency)}"
+            }
             Text(
-                text = "${selectedBar.fullLabel} · ${CurrencyFormatter.formatPaise(selectedBar.amountPaise, currency)}",
+                text = selectedText,
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -528,6 +563,8 @@ private fun SpendLineChart(
 private fun HistoryRow(
     spend: SpendEntity,
     currency: AppCurrency,
+    localCurrency: AppCurrency,
+    fxRates: FxRatesSnapshot,
     timeText: String,
     onClick: () -> Unit
 ) {
@@ -542,6 +579,12 @@ private fun HistoryRow(
     } else {
         CurrencyFormatter.formatPaise(spend.amountPaise, currency)
     }
+    val localEquivalent = CurrencyConverter.formatLocalEquivalent(
+        amountPaise = spend.amountPaise,
+        activeCurrency = currency,
+        localCurrency = localCurrency,
+        snapshot = fxRates
+    )?.let { if (isAddMoney) "+$it" else it }
 
     Row(
         modifier = Modifier
@@ -551,7 +594,7 @@ private fun HistoryRow(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.bodyLarge,
@@ -564,11 +607,21 @@ private fun HistoryRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        Text(
-            text = amountText,
-            style = MaterialTheme.typography.titleMedium,
-            color = if (isAddMoney) OneNumberTheme.colors.credit else OneNumberTheme.colors.debit
-        )
+        Column(horizontalAlignment = Alignment.End) {
+            Text(
+                text = amountText,
+                style = MaterialTheme.typography.titleMedium,
+                color = if (isAddMoney) OneNumberTheme.colors.credit else OneNumberTheme.colors.debit
+            )
+            if (localEquivalent != null) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = localEquivalent,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
     }
 }
 

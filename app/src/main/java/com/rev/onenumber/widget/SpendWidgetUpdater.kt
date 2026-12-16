@@ -17,7 +17,9 @@ import com.rev.onenumber.data.SettingsRepository
 import com.rev.onenumber.data.SpendDatabase
 import com.rev.onenumber.data.SpendRepository
 import com.rev.onenumber.data.SpendTotals
+import com.rev.onenumber.util.CurrencyConverter
 import com.rev.onenumber.util.CurrencyFormatter
+import com.rev.onenumber.util.FxRatesSnapshot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -42,16 +44,21 @@ object SpendWidgetUpdater {
         if (ids.isEmpty()) return
 
         val db = SpendDatabase.getInstance(context)
+        val settingsRepo = SettingsRepository(db.settingsDao())
         val totals = SpendRepository(db.spendDao()).getTotalsOnce()
-        val currency = SettingsRepository(db.settingsDao()).currency.first()
-        val views = buildRemoteViews(context, totals, currency)
+        val currency = settingsRepo.currency.first()
+        val localCurrency = settingsRepo.localCurrency.first()
+        val fxRates = settingsRepo.fxRates.first()
+        val views = buildRemoteViews(context, totals, currency, localCurrency, fxRates)
         manager.updateAppWidget(ids, views)
     }
 
     internal fun buildRemoteViews(
         context: Context,
         totals: SpendTotals,
-        currency: AppCurrency
+        currency: AppCurrency,
+        localCurrency: AppCurrency = currency,
+        fxRates: FxRatesSnapshot = FxRatesSnapshot()
     ): RemoteViews {
         val homeIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -79,6 +86,18 @@ object SpendWidgetUpdater {
         val primaryColor = ContextCompat.getColor(context, R.color.widget_text_primary)
         val secondaryColor = ContextCompat.getColor(context, R.color.widget_text_secondary)
 
+        val monthLocalEq = CurrencyConverter.formatLocalEquivalent(
+            amountPaise = totals.monthPaise,
+            activeCurrency = currency,
+            localCurrency = localCurrency,
+            snapshot = fxRates
+        )
+        val headerLabel = if (monthLocalEq != null) {
+            "This month · $monthLocalEq"
+        } else {
+            context.getString(R.string.widget_month_label)
+        }
+
         val bottomSpannable = SpannableStringBuilder().apply {
             val todayText = "Today ${CurrencyFormatter.formatPaise(totals.todayPaise, currency)}"
             val todayStart = length
@@ -104,6 +123,7 @@ object SpendWidgetUpdater {
         }
 
         return RemoteViews(context.packageName, R.layout.widget_spend).apply {
+            setTextViewText(R.id.widget_month_label, headerLabel)
             setTextViewText(R.id.widget_month_amount, CurrencyFormatter.formatPaise(totals.monthPaise, currency))
             setTextColor(R.id.widget_month_amount, if (totals.monthPaise > 0L) debitColor else primaryColor)
             setTextViewText(R.id.widget_today_amount, bottomSpannable)

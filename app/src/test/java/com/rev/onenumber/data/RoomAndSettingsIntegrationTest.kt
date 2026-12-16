@@ -44,7 +44,10 @@ class RoomAndSettingsIntegrationTest {
             repo1.addSpend(12_000L, SpendCategory.FOOD, PaymentType.CARD)
             settings1.setDarkModeOverride(true)
             settings1.setCurrency(AppCurrency.GBP)
+            settings1.setLocalCurrency(AppCurrency.INR)
             settings1.setReminderEnabled(true)
+            settings1.setReminderTime(8, 30)
+            settings1.saveFxRates(mapOf("USD" to 1.0, "GBP" to 0.78, "INR" to 85.5), 1_700_000_000_000L)
             settings1.setPin("9876")
         } finally {
             db1.close()
@@ -62,7 +65,12 @@ class RoomAndSettingsIntegrationTest {
             assertEquals(488_000L, totals.balancePaise)
             assertEquals(true, settings2.darkModeOverride.first())
             assertEquals(AppCurrency.GBP, settings2.currency.first())
+            assertEquals(AppCurrency.INR, settings2.localCurrency.first())
             assertTrue(settings2.reminderEnabled.first())
+            assertEquals(ReminderTime(8, 30), settings2.reminderTime.first())
+            val rates = settings2.fxRates.first()
+            assertTrue(rates.isLive)
+            assertEquals(85.5, rates.ratesPerUsd["INR"]!!, 0.0001)
             assertTrue(settings2.verifyPin("9876"))
             assertFalse(settings2.verifyPin("0000"))
         } finally {

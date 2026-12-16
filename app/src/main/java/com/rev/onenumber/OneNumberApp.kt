@@ -1,6 +1,7 @@
 package com.rev.onenumber
 
 import android.app.Application
+import com.rev.onenumber.data.ExchangeRateService
 import com.rev.onenumber.data.SettingsRepository
 import com.rev.onenumber.data.SpendDatabase
 import com.rev.onenumber.data.SpendRepository
@@ -20,4 +21,5 @@ class OneNumberApp : Application() {
             onDisplaySettingChanged = { SpendWidgetUpdater.refreshAllAsync(this) }
         )
     }
+    var exchangeRateService: ExchangeRateService = ExchangeRateService()
 }

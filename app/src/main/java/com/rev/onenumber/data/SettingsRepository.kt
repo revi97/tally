@@ -1,8 +1,12 @@
 package com.rev.onenumber.data
 
+import com.rev.onenumber.util.CurrencyConverter
+import com.rev.onenumber.util.FxRatesSnapshot
 import com.rev.onenumber.util.PinHelper
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import org.json.JSONObject
+import java.util.Locale
 
 data class SecuritySettings(
     val pinEnabled: Boolean = false,
@@ -17,21 +21,28 @@ data class DarkModeState(
 
 interface AppSettings {
     val reminderEnabled: Flow<Boolean>
+    val reminderTime: Flow<ReminderTime>
     val securitySettings: Flow<SecuritySettings>
     val darkModeOverride: Flow<Boolean?>
     val currency: Flow<AppCurrency>
+    val localCurrency: Flow<AppCurrency>
+    val fxRates: Flow<FxRatesSnapshot>
     suspend fun setReminderEnabled(enabled: Boolean)
+    suspend fun setReminderTime(hour: Int, minute: Int)
     suspend fun setPin(pin: String)
     suspend fun clearPin()
     suspend fun verifyPin(pin: String): Boolean
     suspend fun setFingerprintEnabled(enabled: Boolean)
     suspend fun setDarkModeOverride(dark: Boolean)
     suspend fun setCurrency(currency: AppCurrency)
+    suspend fun setLocalCurrency(currency: AppCurrency)
+    suspend fun saveFxRates(ratesPerUsd: Map<String, Double>, updatedAtMillis: Long)
 }
 
 class SettingsRepository(
     private val settingsDao: SettingsDao,
-    private val onDisplaySettingChanged: () -> Unit = {}
+    private val onDisplaySettingChanged: () -> Unit = {},
+    private val detectLocalCurrency: () -> AppCurrency = { AppCurrency.detectDeviceLocalCurrency() }
 ) : AppSettings {
     private val settingsMap: Flow<Map<String, String>> = settingsDao.observeAll().map { list ->
         list.associate { it.key to it.value }
@@ -39,6 +50,14 @@ class SettingsRepository(
 
     override val reminderEnabled: Flow<Boolean> = settingsMap.map { map ->
         map[KEY_REMINDER_ENABLED]?.toBooleanStrictOrNull() ?: false
+    }
+
+    override val reminderTime: Flow<ReminderTime> = settingsMap.map { map ->
+        val hour = map[KEY_REMINDER_HOUR]?.toIntOrNull()?.takeIf { it in 0..23 }
+            ?: ReminderTime.DEFAULT_HOUR
+        val minute = map[KEY_REMINDER_MINUTE]?.toIntOrNull()?.takeIf { it in 0..59 }
+            ?: ReminderTime.DEFAULT_MINUTE
+        ReminderTime(hour = hour, minute = minute)
     }
 
     override val securitySettings: Flow<SecuritySettings> = settingsMap.map { map ->
@@ -55,8 +74,39 @@ class SettingsRepository(
         AppCurrency.fromCode(map[KEY_CURRENCY_CODE])
     }
 
+    override val localCurrency: Flow<AppCurrency> = settingsMap.map { map ->
+        val savedCode = map[KEY_LOCAL_CURRENCY_CODE]
+        if (savedCode.isNullOrBlank()) detectLocalCurrency() else AppCurrency.fromCode(savedCode)
+    }
+
+    override val fxRates: Flow<FxRatesSnapshot> = settingsMap.map { map ->
+        val json = map[KEY_FX_RATES_JSON]
+        val updatedAt = map[KEY_FX_RATES_UPDATED_AT]?.toLongOrNull() ?: 0L
+        val parsed = if (json.isNullOrBlank()) emptyMap() else decodeRatesJson(json)
+        if (parsed.isEmpty()) {
+            FxRatesSnapshot(
+                ratesPerUsd = CurrencyConverter.BUNDLED_RATES_PER_USD,
+                updatedAtMillis = 0L,
+                isLive = false
+            )
+        } else {
+            FxRatesSnapshot(
+                ratesPerUsd = CurrencyConverter.BUNDLED_RATES_PER_USD + parsed,
+                updatedAtMillis = updatedAt,
+                isLive = updatedAt > 0L
+            )
+        }
+    }
+
     override suspend fun setReminderEnabled(enabled: Boolean) {
         settingsDao.upsert(AppSettingEntity(KEY_REMINDER_ENABLED, enabled.toString()))
+    }
+
+    override suspend fun setReminderTime(hour: Int, minute: Int) {
+        require(hour in 0..23) { "Hour must be in 0..23" }
+        require(minute in 0..59) { "Minute must be in 0..59" }
+        settingsDao.upsert(AppSettingEntity(KEY_REMINDER_HOUR, hour.toString()))
+        settingsDao.upsert(AppSettingEntity(KEY_REMINDER_MINUTE, minute.toString()))
     }
 
     override suspend fun setPin(pin: String) {
@@ -91,12 +141,50 @@ class SettingsRepository(
         onDisplaySettingChanged()
     }
 
+    override suspend fun setLocalCurrency(currency: AppCurrency) {
+        settingsDao.upsert(AppSettingEntity(KEY_LOCAL_CURRENCY_CODE, currency.code))
+        onDisplaySettingChanged()
+    }
+
+    override suspend fun saveFxRates(ratesPerUsd: Map<String, Double>, updatedAtMillis: Long) {
+        val jsonObj = JSONObject()
+        for ((code, rate) in ratesPerUsd) {
+            if (rate.isFinite() && rate > 0.0) {
+                jsonObj.put(code.uppercase(Locale.US), rate)
+            }
+        }
+        settingsDao.upsert(AppSettingEntity(KEY_FX_RATES_JSON, jsonObj.toString()))
+        settingsDao.upsert(AppSettingEntity(KEY_FX_RATES_UPDATED_AT, updatedAtMillis.toString()))
+        onDisplaySettingChanged()
+    }
+
+    private fun decodeRatesJson(raw: String): Map<String, Double> {
+        return runCatching {
+            val obj = JSONObject(raw)
+            val result = LinkedHashMap<String, Double>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val rawKey = keys.next()
+                val rate = obj.optDouble(rawKey, Double.NaN)
+                if (rate.isFinite() && rate > 0.0) {
+                    result[rawKey.uppercase(Locale.US)] = rate
+                }
+            }
+            result
+        }.getOrDefault(emptyMap())
+    }
+
     private companion object {
         const val KEY_REMINDER_ENABLED = "daily_reminder_enabled"
+        const val KEY_REMINDER_HOUR = "daily_reminder_hour"
+        const val KEY_REMINDER_MINUTE = "daily_reminder_minute"
         const val KEY_PIN_HASH = "pin_hash"
         const val KEY_PIN_SALT = "pin_salt"
         const val KEY_FINGERPRINT_ENABLED = "fingerprint_enabled"
         const val KEY_DARK_MODE_OVERRIDE = "dark_mode_override"
         const val KEY_CURRENCY_CODE = "currency_code"
+        const val KEY_LOCAL_CURRENCY_CODE = "local_currency_code"
+        const val KEY_FX_RATES_JSON = "fx_rates_json"
+        const val KEY_FX_RATES_UPDATED_AT = "fx_rates_updated_at"
     }
 }

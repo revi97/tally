@@ -42,12 +42,16 @@ import androidx.compose.ui.unit.dp
 import com.rev.onenumber.data.AppCurrency
 import com.rev.onenumber.data.SpendTotals
 import com.rev.onenumber.ui.theme.OneNumberTheme
+import com.rev.onenumber.util.CurrencyConverter
 import com.rev.onenumber.util.CurrencyFormatter
+import com.rev.onenumber.util.FxRatesSnapshot
 
 @Composable
 fun HomeScreen(
     totals: SpendTotals,
     currency: AppCurrency,
+    localCurrency: AppCurrency = currency,
+    fxRates: FxRatesSnapshot = FxRatesSnapshot(),
     isDarkTheme: Boolean,
     snackbarHostState: SnackbarHostState,
     onToggleDarkMode: () -> Unit,
@@ -128,6 +132,22 @@ fun HomeScreen(
                         textAlign = TextAlign.Center
                     )
 
+                    val monthLocalEq = CurrencyConverter.formatLocalEquivalent(
+                        amountPaise = totals.monthPaise,
+                        activeCurrency = currency,
+                        localCurrency = localCurrency,
+                        snapshot = fxRates
+                    )
+                    if (monthLocalEq != null) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = monthLocalEq,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+
                     Spacer(modifier = Modifier.height(18.dp))
 
                     Text(
@@ -136,6 +156,23 @@ fun HomeScreen(
                         color = if (totals.todayPaise > 0L) debitColor else MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
+                    if (totals.todayPaise > 0L) {
+                        val todayLocalEq = CurrencyConverter.formatLocalEquivalent(
+                            amountPaise = totals.todayPaise,
+                            activeCurrency = currency,
+                            localCurrency = localCurrency,
+                            snapshot = fxRates
+                        )
+                        if (todayLocalEq != null) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Today $todayLocalEq",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
 
                     if (totals.hasAddedMoney) {
                         Spacer(modifier = Modifier.height(10.dp))
@@ -156,6 +193,21 @@ fun HomeScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             textAlign = TextAlign.Center
                         )
+                        val balanceLocalEq = CurrencyConverter.formatLocalEquivalent(
+                            amountPaise = totals.balancePaise,
+                            activeCurrency = currency,
+                            localCurrency = localCurrency,
+                            snapshot = fxRates
+                        )
+                        if (balanceLocalEq != null) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Balance $balanceLocalEq",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+                        }
                     }
                 }
 

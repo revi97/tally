@@ -5,12 +5,15 @@ import com.rev.onenumber.data.AppCurrency
 import com.rev.onenumber.data.AppSettings
 import com.rev.onenumber.data.DarkModeState
 import com.rev.onenumber.data.EntryType
+import com.rev.onenumber.data.ExchangeRateService
 import com.rev.onenumber.data.PaymentType
+import com.rev.onenumber.data.ReminderTime
 import com.rev.onenumber.data.SecuritySettings
 import com.rev.onenumber.data.SpendCategory
 import com.rev.onenumber.data.SpendDao
 import com.rev.onenumber.data.SpendEntity
 import com.rev.onenumber.data.SpendRepository
+import com.rev.onenumber.util.FxRatesSnapshot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -29,11 +32,16 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
 @OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class OneNumberViewModelTest {
     private val testDispatcher = StandardTestDispatcher()
     private val istZone = ZoneId.of("Asia/Kolkata")
@@ -54,7 +62,16 @@ class OneNumberViewModelTest {
         val dao = InMemorySpendDao()
         val repo = SpendRepository(dao, zoneIdProvider = { istZone })
         val settings = FakeAppSettings()
-        val vm = OneNumberViewModel(repo, settings, todayProvider = { currentDay })
+        val rateService = ExchangeRateService(
+            httpGet = { """{"result":"success","rates":{"USD":1.0,"INR":86.0,"EUR":0.91}}""" }
+        )
+        val vm = OneNumberViewModel(
+            spendRepository = repo,
+            settingsRepository = settings,
+            exchangeRateService = rateService,
+            todayProvider = { currentDay },
+            nowMillisProvider = { 1_700_000_000_000L }
+        )
 
         val totalsJob = launch { vm.totals.collect() }
         val spendsJob = launch { vm.allSpends.collect() }
@@ -127,9 +144,16 @@ class OneNumberViewModelTest {
 
         vm.setDarkMode(false)
         vm.setCurrency(AppCurrency.USD)
+        vm.setLocalCurrency(AppCurrency.INR)
+        vm.setReminderTime(7, 45)
+        assertTrue(vm.refreshExchangeRatesNow())
         advanceUntilIdle()
         assertEquals(false, vm.darkModeState.value?.overrideDark)
         assertEquals(AppCurrency.USD, vm.currency.value)
+        assertEquals(AppCurrency.INR, vm.localCurrency.value)
+        assertEquals(ReminderTime(7, 45), vm.reminderTime.value)
+        assertTrue(vm.fxRates.value.isLive)
+        assertEquals(86.0, vm.fxRates.value.ratesPerUsd["INR"]!!, 0.0001)
 
         totalsJob.cancel()
         spendsJob.cancel()
@@ -140,18 +164,28 @@ class OneNumberViewModelTest {
 
     private class FakeAppSettings : AppSettings {
         private val reminder = MutableStateFlow(false)
+        private val reminderTimeFlow = MutableStateFlow(ReminderTime())
         private val security = MutableStateFlow(SecuritySettings())
         private val darkMode = MutableStateFlow<Boolean?>(null)
         private val selectedCurrency = MutableStateFlow(AppCurrency.INR)
+        private val selectedLocalCurrency = MutableStateFlow(AppCurrency.INR)
+        private val fxRatesFlow = MutableStateFlow(FxRatesSnapshot())
         private var storedPin: String? = null
 
         override val reminderEnabled: Flow<Boolean> = reminder
+        override val reminderTime: Flow<ReminderTime> = reminderTimeFlow
         override val securitySettings: Flow<SecuritySettings> = security
         override val darkModeOverride: Flow<Boolean?> = darkMode
         override val currency: Flow<AppCurrency> = selectedCurrency
+        override val localCurrency: Flow<AppCurrency> = selectedLocalCurrency
+        override val fxRates: Flow<FxRatesSnapshot> = fxRatesFlow
 
         override suspend fun setReminderEnabled(enabled: Boolean) {
             reminder.value = enabled
+        }
+
+        override suspend fun setReminderTime(hour: Int, minute: Int) {
+            reminderTimeFlow.value = ReminderTime(hour, minute)
         }
 
         override suspend fun setPin(pin: String) {
@@ -176,6 +210,18 @@ class OneNumberViewModelTest {
 
         override suspend fun setCurrency(currency: AppCurrency) {
             selectedCurrency.value = currency
+        }
+
+        override suspend fun setLocalCurrency(currency: AppCurrency) {
+            selectedLocalCurrency.value = currency
+        }
+
+        override suspend fun saveFxRates(ratesPerUsd: Map<String, Double>, updatedAtMillis: Long) {
+            fxRatesFlow.value = FxRatesSnapshot(
+                ratesPerUsd = ratesPerUsd,
+                updatedAtMillis = updatedAtMillis,
+                isLive = true
+            )
         }
     }
 

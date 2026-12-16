@@ -8,12 +8,15 @@ import com.rev.onenumber.Screen
 import com.rev.onenumber.data.AppCurrency
 import com.rev.onenumber.data.AppSettings
 import com.rev.onenumber.data.DarkModeState
+import com.rev.onenumber.data.ExchangeRateService
 import com.rev.onenumber.data.PaymentType
+import com.rev.onenumber.data.ReminderTime
 import com.rev.onenumber.data.SecuritySettings
 import com.rev.onenumber.data.SpendCategory
 import com.rev.onenumber.data.SpendEntity
 import com.rev.onenumber.data.SpendRepository
 import com.rev.onenumber.data.SpendTotals
+import com.rev.onenumber.util.FxRatesSnapshot
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -27,7 +30,9 @@ import java.time.LocalDate
 class OneNumberViewModel(
     private val spendRepository: SpendRepository,
     private val settingsRepository: AppSettings,
-    private val todayProvider: () -> LocalDate = { LocalDate.now() }
+    private val exchangeRateService: ExchangeRateService = ExchangeRateService(),
+    private val todayProvider: () -> LocalDate = { LocalDate.now() },
+    private val nowMillisProvider: () -> Long = { System.currentTimeMillis() }
 ) : ViewModel() {
 
     private val _currentDate = MutableStateFlow(todayProvider())
@@ -57,6 +62,14 @@ class OneNumberViewModel(
             initialValue = false
         )
 
+    val reminderTime: StateFlow<ReminderTime> = settingsRepository
+        .reminderTime
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = ReminderTime()
+        )
+
     val securitySettings: StateFlow<SecuritySettings?> = settingsRepository
         .securitySettings
         .stateIn(
@@ -81,6 +94,25 @@ class OneNumberViewModel(
             started = SharingStarted.Eagerly,
             initialValue = AppCurrency.INR
         )
+
+    val localCurrency: StateFlow<AppCurrency> = settingsRepository
+        .localCurrency
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = AppCurrency.detectDeviceLocalCurrency()
+        )
+
+    val fxRates: StateFlow<FxRatesSnapshot> = settingsRepository
+        .fxRates
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = FxRatesSnapshot()
+        )
+
+    private val _isRefreshingRates = MutableStateFlow(false)
+    val isRefreshingRates: StateFlow<Boolean> = _isRefreshingRates.asStateFlow()
 
     private val _isUnlocked = MutableStateFlow(false)
     val isUnlocked: StateFlow<Boolean> = _isUnlocked.asStateFlow()
@@ -183,6 +215,12 @@ class OneNumberViewModel(
         }
     }
 
+    fun setReminderTime(hour: Int, minute: Int) {
+        viewModelScope.launch {
+            settingsRepository.setReminderTime(hour, minute)
+        }
+    }
+
     fun setPin(pin: String) {
         viewModelScope.launch {
             settingsRepository.setPin(pin)
@@ -217,17 +255,54 @@ class OneNumberViewModel(
         }
     }
 
+    fun setLocalCurrency(currency: AppCurrency) {
+        viewModelScope.launch {
+            settingsRepository.setLocalCurrency(currency)
+        }
+    }
+
+    fun refreshExchangeRatesIfNeeded() {
+        val current = fxRates.value
+        val stale = !current.isLive || (nowMillisProvider() - current.updatedAtMillis) >= RATE_REFRESH_INTERVAL_MS
+        if (!stale || _isRefreshingRates.value) return
+        viewModelScope.launch {
+            refreshExchangeRatesNow()
+        }
+    }
+
+    suspend fun refreshExchangeRatesNow(): Boolean {
+        if (_isRefreshingRates.value) return false
+        _isRefreshingRates.value = true
+        return try {
+            val result = exchangeRateService.fetchLatestUsdRates()
+            val rates = result.getOrNull() ?: return false
+            settingsRepository.saveFxRates(rates, nowMillisProvider())
+            true
+        } finally {
+            _isRefreshingRates.value = false
+        }
+    }
+
     suspend fun getAllSpendsForExport(): List<SpendEntity> {
         return spendRepository.getAllSpendsOnce()
     }
 
+    companion object {
+        private const val RATE_REFRESH_INTERVAL_MS = 12L * 60L * 60L * 1000L
+    }
+
     class Factory(
         private val spendRepository: SpendRepository,
-        private val settingsRepository: AppSettings
+        private val settingsRepository: AppSettings,
+        private val exchangeRateService: ExchangeRateService = ExchangeRateService()
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return OneNumberViewModel(spendRepository, settingsRepository) as T
+            return OneNumberViewModel(
+                spendRepository = spendRepository,
+                settingsRepository = settingsRepository,
+                exchangeRateService = exchangeRateService
+            ) as T
         }
     }
 }
