@@ -1,12 +1,15 @@
 package com.rev.onenumber
 
 import android.content.Intent
+import android.graphics.Color
 import android.os.Bundle
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -14,6 +17,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -57,7 +61,8 @@ class MainActivity : FragmentActivity() {
     }
 
     private var pendingStartScreen by mutableStateOf<Screen?>(null)
-    private var securityLoaded by mutableStateOf(false)
+    private var appStateLoaded by mutableStateOf(false)
+    private var initialDarkModeOverride by mutableStateOf<Boolean?>(null)
     private var isUnlocked by mutableStateOf(true)
     private var suppressNextBackgroundLock = false
 
@@ -67,7 +72,20 @@ class MainActivity : FragmentActivity() {
         pendingStartScreen = parseStartScreen(intent)
 
         setContent {
-            OneNumberTheme {
+            val darkModeOverride by viewModel.darkModeOverride.collectAsStateWithLifecycle()
+            val effectiveDarkOverride = if (appStateLoaded) darkModeOverride else initialDarkModeOverride
+            val isDarkTheme = effectiveDarkOverride ?: isSystemInDarkTheme()
+
+            SideEffect {
+                val barStyle = if (isDarkTheme) {
+                    SystemBarStyle.dark(Color.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                }
+                enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
+            }
+
+            OneNumberTheme(darkTheme = isDarkTheme) {
                 val totals by viewModel.totals.collectAsStateWithLifecycle()
                 val allSpends by viewModel.allSpends.collectAsStateWithLifecycle()
                 val currentDate by viewModel.currentDate.collectAsStateWithLifecycle()
@@ -88,14 +106,13 @@ class MainActivity : FragmentActivity() {
                 var undoDismissJob by remember { mutableStateOf<Job?>(null) }
 
                 LaunchedEffect(Unit) {
-                    val initialSecurity = (application as OneNumberApp)
-                        .settingsRepository
-                        .securitySettings
-                        .first()
+                    val settings = (application as OneNumberApp).settingsRepository
+                    val initialSecurity = settings.securitySettings.first()
+                    initialDarkModeOverride = settings.darkModeOverride.first()
                     if (initialSecurity.isLockEnabled) {
                         isUnlocked = false
                     }
-                    securityLoaded = true
+                    appStateLoaded = true
                 }
 
                 LaunchedEffect(pendingStartScreen) {
@@ -129,7 +146,7 @@ class MainActivity : FragmentActivity() {
                     navigateBack()
                 }
 
-                if (!securityLoaded) {
+                if (!appStateLoaded) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -162,7 +179,9 @@ class MainActivity : FragmentActivity() {
                         Screen.HOME -> {
                             HomeScreen(
                                 totals = totals,
+                                isDarkTheme = isDarkTheme,
                                 snackbarHostState = snackbarHostState,
+                                onToggleDarkMode = { viewModel.setDarkMode(!isDarkTheme) },
                                 onAddSpendClick = { navigateTo(Screen.ADD_SPEND) },
                                 onAddMoneyClick = { navigateTo(Screen.ADD_MONEY) },
                                 onHistoryClick = { navigateTo(Screen.HISTORY) },
@@ -289,7 +308,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onStop() {
         super.onStop()
-        if (!isChangingConfigurations && !suppressNextBackgroundLock && securityLoaded) {
+        if (!isChangingConfigurations && !suppressNextBackgroundLock && appStateLoaded) {
             if (viewModel.securitySettings.value.isLockEnabled) {
                 isUnlocked = false
             }

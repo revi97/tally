@@ -22,11 +22,13 @@ data class SecuritySettings(
 interface AppSettings {
     val reminderEnabled: Flow<Boolean>
     val securitySettings: Flow<SecuritySettings>
+    val darkModeOverride: Flow<Boolean?>
     suspend fun setReminderEnabled(enabled: Boolean)
     suspend fun setPin(pin: String)
     suspend fun clearPin()
     suspend fun verifyPin(pin: String): Boolean
     suspend fun setFingerprintEnabled(enabled: Boolean)
+    suspend fun setDarkModeOverride(dark: Boolean)
 }
 
 private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
@@ -36,6 +38,7 @@ class SettingsRepository(private val context: Context) : AppSettings {
     private val pinHashKey = stringPreferencesKey("pin_hash")
     private val pinSaltKey = stringPreferencesKey("pin_salt")
     private val fingerprintEnabledKey = booleanPreferencesKey("fingerprint_enabled")
+    private val darkModeOverrideKey = booleanPreferencesKey("dark_mode_override")
 
     override val reminderEnabled: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
         prefs[reminderEnabledKey] ?: false
@@ -45,6 +48,10 @@ class SettingsRepository(private val context: Context) : AppSettings {
         val hasPin = !prefs[pinHashKey].isNullOrEmpty() && !prefs[pinSaltKey].isNullOrEmpty()
         val fp = prefs[fingerprintEnabledKey] ?: false
         SecuritySettings(pinEnabled = hasPin, fingerprintEnabled = fp)
+    }
+
+    override val darkModeOverride: Flow<Boolean?> = context.settingsDataStore.data.map { prefs ->
+        prefs[darkModeOverrideKey]
     }
 
     override suspend fun setReminderEnabled(enabled: Boolean) {
@@ -80,6 +87,12 @@ class SettingsRepository(private val context: Context) : AppSettings {
     override suspend fun setFingerprintEnabled(enabled: Boolean) {
         context.settingsDataStore.edit { prefs ->
             prefs[fingerprintEnabledKey] = enabled
+        }
+    }
+
+    override suspend fun setDarkModeOverride(dark: Boolean) {
+        context.settingsDataStore.edit { prefs ->
+            prefs[darkModeOverrideKey] = dark
         }
     }
 }

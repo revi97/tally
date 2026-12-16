@@ -57,6 +57,7 @@ class OneNumberViewModelTest {
         val spendsJob = launch { vm.allSpends.collect() }
         val reminderJob = launch { vm.reminderEnabled.collect() }
         val securityJob = launch { vm.securitySettings.collect() }
+        val darkJob = launch { vm.darkModeOverride.collect() }
         advanceUntilIdle()
 
         // Add money total (₹ 1,000) and spends debiting from it
@@ -103,22 +104,31 @@ class OneNumberViewModelTest {
         assertFalse(vm.verifyPin("0000"))
 
         vm.clearPin()
+        vm.setDarkMode(true)
         advanceUntilIdle()
         assertFalse(vm.securitySettings.value.pinEnabled)
+        assertEquals(true, vm.darkModeOverride.value)
+
+        vm.setDarkMode(false)
+        advanceUntilIdle()
+        assertEquals(false, vm.darkModeOverride.value)
 
         totalsJob.cancel()
         spendsJob.cancel()
         reminderJob.cancel()
         securityJob.cancel()
+        darkJob.cancel()
     }
 
     private class FakeAppSettings : AppSettings {
         private val reminder = MutableStateFlow(false)
         private val security = MutableStateFlow(SecuritySettings())
+        private val darkMode = MutableStateFlow<Boolean?>(null)
         private var storedPin: String? = null
 
         override val reminderEnabled: Flow<Boolean> = reminder
         override val securitySettings: Flow<SecuritySettings> = security
+        override val darkModeOverride: Flow<Boolean?> = darkMode
 
         override suspend fun setReminderEnabled(enabled: Boolean) {
             reminder.value = enabled
@@ -138,6 +148,10 @@ class OneNumberViewModelTest {
 
         override suspend fun setFingerprintEnabled(enabled: Boolean) {
             security.value = security.value.copy(fingerprintEnabled = enabled)
+        }
+
+        override suspend fun setDarkModeOverride(dark: Boolean) {
+            darkMode.value = dark
         }
     }
 

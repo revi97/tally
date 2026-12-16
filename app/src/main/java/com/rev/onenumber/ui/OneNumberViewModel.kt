@@ -59,6 +59,14 @@ class OneNumberViewModel(
             initialValue = SecuritySettings()
         )
 
+    val darkModeOverride: StateFlow<Boolean?> = settingsRepository
+        .darkModeOverride
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = null
+        )
+
     fun refreshDate() {
         val today = todayProvider()
         if (_currentDate.value != today) {
@@ -127,6 +135,12 @@ class OneNumberViewModel(
     fun setFingerprintEnabled(enabled: Boolean) {
         viewModelScope.launch {
             settingsRepository.setFingerprintEnabled(enabled)
+        }
+    }
+
+    fun setDarkMode(dark: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setDarkModeOverride(dark)
         }
     }
 
