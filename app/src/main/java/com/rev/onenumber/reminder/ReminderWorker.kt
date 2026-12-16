@@ -29,53 +29,58 @@ class ReminderWorker(
         val enabled = SettingsRepository(settingsDao).reminderEnabled.first()
         if (!enabled) return Result.success()
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val granted = ContextCompat.checkSelfPermission(
-                applicationContext,
-                Manifest.permission.POST_NOTIFICATIONS
-            ) == PackageManager.PERMISSION_GRANTED
-            if (!granted) return Result.success()
-        }
-
-        ensureChannel()
-
-        val launchIntent = Intent(applicationContext, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        val pendingIntent = PendingIntent.getActivity(
-            applicationContext,
-            1001,
-            launchIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("One Number")
-            .setContentText("Spent anything today?")
-            .setAutoCancel(true)
-            .setContentIntent(pendingIntent)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .build()
-
-        NotificationManagerCompat.from(applicationContext).notify(NOTIFICATION_ID, notification)
+        postReminderNotification(applicationContext)
         return Result.success()
-    }
-
-    private fun ensureChannel() {
-        val manager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            "Daily reminder",
-            NotificationManager.IMPORTANCE_DEFAULT
-        ).apply {
-            description = "Quiet 9 PM daily reminder to log spends"
-        }
-        manager.createNotificationChannel(channel)
     }
 
     companion object {
         private const val CHANNEL_ID = "daily_reminder"
         private const val NOTIFICATION_ID = 9001
+
+        fun ensureChannel(context: Context) {
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "Daily reminder",
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = "Quiet 9 PM daily reminder to log spends"
+            }
+            manager.createNotificationChannel(channel)
+        }
+
+        fun postReminderNotification(context: Context): Boolean {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                val granted = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+                if (!granted) return false
+            }
+
+            ensureChannel(context)
+
+            val launchIntent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val pendingIntent = PendingIntent.getActivity(
+                context,
+                1001,
+                launchIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle("One Number")
+                .setContentText("Spent anything today?")
+                .setAutoCancel(true)
+                .setContentIntent(pendingIntent)
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .build()
+
+            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
+            return true
+        }
     }
 }

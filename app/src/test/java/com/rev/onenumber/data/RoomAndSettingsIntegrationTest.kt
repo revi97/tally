@@ -1,5 +1,7 @@
 package com.rev.onenumber.data
 
+import android.Manifest
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -8,15 +10,18 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
+import com.rev.onenumber.reminder.ReminderWorker
 import com.rev.onenumber.util.CsvShareHelper
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import java.io.File
 
@@ -165,5 +170,18 @@ class RoomAndSettingsIntegrationTest {
 
         val shareChooser = CsvShareHelper.buildShareIntent(context, entries, AppCurrency.JPY)
         assertEquals(Intent.ACTION_CHOOSER, shareChooser.action)
+    }
+
+    @Test
+    fun reminderNotificationPostsWhenPermissionGranted() {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        Shadows.shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+
+        val posted = ReminderWorker.postReminderNotification(app)
+        assertTrue(posted)
+
+        val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        assertNotNull(nm.getNotificationChannel("daily_reminder"))
+        assertEquals(1, Shadows.shadowOf(nm).size())
     }
 }

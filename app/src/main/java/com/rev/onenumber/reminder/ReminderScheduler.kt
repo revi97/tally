@@ -18,14 +18,16 @@ object ReminderScheduler {
     }
 
     fun scheduleDaily9Pm(context: Context) {
+        val appContext = context.applicationContext
+        ReminderWorker.ensureChannel(appContext)
         val initialDelay = calculateInitialDelayToNext9Pm(ZonedDateTime.now())
         val request = PeriodicWorkRequestBuilder<ReminderWorker>(24, TimeUnit.HOURS)
             .setInitialDelay(initialDelay.toMillis(), TimeUnit.MILLISECONDS)
             .build()
 
-        WorkManager.getInstance(context.applicationContext).enqueueUniquePeriodicWork(
+        WorkManager.getInstance(appContext).enqueueUniquePeriodicWork(
             WORK_NAME,
-            ExistingPeriodicWorkPolicy.UPDATE,
+            ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE,
             request
         )
     }

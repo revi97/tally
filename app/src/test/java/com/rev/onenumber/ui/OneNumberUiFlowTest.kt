@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -120,12 +121,12 @@ class OneNumberUiFlowTest {
 
         // Access Settings right from History
         composeRule.onNodeWithContentDescription("Settings").performClick()
-        composeRule.onNodeWithText("Daily reminder at 9 PM").assertIsDisplayed()
-        composeRule.onNodeWithText("Export to CSV").assertIsDisplayed()
-        composeRule.onNodeWithText("Share CSV").assertIsDisplayed()
-        composeRule.onNodeWithText("Currency").assertIsDisplayed()
-        composeRule.onNodeWithText("PIN lock").assertIsDisplayed()
-        composeRule.onNodeWithText("Fingerprint unlock").assertIsDisplayed()
+        composeRule.onNodeWithText("Daily reminder at 9 PM").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Export to CSV").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Share CSV").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Currency").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("PIN lock").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Fingerprint unlock").performScrollTo().assertIsDisplayed()
 
         // Back from Settings returns to History graph
         composeRule.onNodeWithContentDescription("Back").performClick()
@@ -148,13 +149,13 @@ class OneNumberUiFlowTest {
 
         // Open Settings -> change currency to USD -> enable PIN 1357 -> verify on Home
         composeRule.onNodeWithContentDescription("Settings").performClick()
-        composeRule.onNodeWithText("Currency").performClick()
+        composeRule.onNodeWithText("Currency").performScrollTo().performClick()
         composeRule.onNodeWithText("$ · US Dollar").performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithText("$ · US Dollar (USD)").fetchSemanticsNodes().isNotEmpty()
         }
 
-        composeRule.onNodeWithText("PIN lock").performClick()
+        composeRule.onNodeWithText("PIN lock").performScrollTo().performClick()
         composeRule.onNodeWithText("Choose a 4-digit PIN").assertIsDisplayed()
         listOf("1", "3", "5", "7").forEach { composeRule.onNodeWithText(it).performClick() }
         composeRule.onNodeWithText("Confirm your 4-digit PIN").assertIsDisplayed()

@@ -17,17 +17,20 @@ import androidx.compose.ui.unit.sp
 @Immutable
 data class OneNumberSemanticColors(
     val credit: Color,
-    val debit: Color
+    val debit: Color,
+    val isDark: Boolean
 )
 
 private val LightSemanticColors = OneNumberSemanticColors(
     credit = Color(0xFF1B7F4B),
-    debit = Color(0xFFB3261E)
+    debit = Color(0xFFB3261E),
+    isDark = false
 )
 
 private val DarkSemanticColors = OneNumberSemanticColors(
     credit = Color(0xFF5AD192),
-    debit = Color(0xFFF28B82)
+    debit = Color(0xFFF28B82),
+    isDark = true
 )
 
 val LocalOneNumberColors = staticCompositionLocalOf { LightSemanticColors }
@@ -49,11 +52,11 @@ private val LightColorScheme = lightColorScheme(
     surfaceContainerLow = Color(0xFFF5F5F5),
     surfaceContainer = Color(0xFFF0F0F0),
     surfaceContainerHigh = Color(0xFFEBEBEB),
-    surfaceContainerHighest = Color(0xFFE4E4E4),
+    surfaceContainerHighest = Color(0xFFE0E0E0),
     surfaceVariant = Color(0xFFF0F0F0),
     onSurfaceVariant = Color(0xFF666666),
-    outline = Color(0xFFDADADA),
-    outlineVariant = Color(0xFFE8E8E8)
+    outline = Color(0xFF9E9E9E),
+    outlineVariant = Color(0xFFE0E0E0)
 )
 
 private val DarkColorScheme = darkColorScheme(
@@ -73,11 +76,11 @@ private val DarkColorScheme = darkColorScheme(
     surfaceContainerLow = Color(0xFF141414),
     surfaceContainer = Color(0xFF1A1A1A),
     surfaceContainerHigh = Color(0xFF222222),
-    surfaceContainerHighest = Color(0xFF2B2B2B),
+    surfaceContainerHighest = Color(0xFF2C2C2C),
     surfaceVariant = Color(0xFF1A1A1A),
     onSurfaceVariant = Color(0xFF9A9A9A),
-    outline = Color(0xFF2E2E2E),
-    outlineVariant = Color(0xFF222222)
+    outline = Color(0xFF666666),
+    outlineVariant = Color(0xFF2A2A2A)
 )
 
 private val CalmTypography = Typography(

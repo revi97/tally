@@ -1,8 +1,10 @@
 package com.rev.onenumber.ui.settings
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -10,17 +12,17 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.semantics.Role
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Check
@@ -33,7 +35,9 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchColors
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -45,7 +49,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
@@ -53,8 +59,10 @@ import com.rev.onenumber.data.AppCurrency
 import com.rev.onenumber.data.SecuritySettings
 import com.rev.onenumber.data.SpendEntity
 import com.rev.onenumber.reminder.ReminderScheduler
+import com.rev.onenumber.reminder.ReminderWorker
 import com.rev.onenumber.ui.lock.PinDotsRow
 import com.rev.onenumber.ui.lock.PinKeypad
+import com.rev.onenumber.ui.theme.OneNumberTheme
 import com.rev.onenumber.util.BiometricHelper
 import com.rev.onenumber.util.BiometricStatus
 import com.rev.onenumber.util.CsvShareHelper
@@ -65,6 +73,25 @@ private enum class PinFlowMode {
     CONFIRM_CREATE,
     VERIFY_DISABLE,
     VERIFY_FOR_CHANGE
+}
+
+@Composable
+private fun calmSwitchColors(): SwitchColors {
+    val isDark = OneNumberTheme.colors.isDark
+    val credit = OneNumberTheme.colors.credit
+    return SwitchDefaults.colors(
+        checkedThumbColor = if (isDark) Color(0xFF0D0D0D) else Color.White,
+        checkedTrackColor = credit,
+        checkedBorderColor = Color.Transparent,
+        uncheckedThumbColor = if (isDark) Color(0xFFD4D4D4) else Color.White,
+        uncheckedTrackColor = if (isDark) Color(0xFF2C2C2C) else Color(0xFFDADADA),
+        uncheckedBorderColor = if (isDark) Color(0xFF5A5A5A) else Color(0xFFB5B5B5),
+        disabledCheckedThumbColor = if (isDark) Color(0xFF0D0D0D) else Color.White,
+        disabledCheckedTrackColor = credit.copy(alpha = 0.5f),
+        disabledUncheckedThumbColor = if (isDark) Color(0xFF707070) else Color(0xFFF5F5F5),
+        disabledUncheckedTrackColor = if (isDark) Color(0xFF1F1F1F) else Color(0xFFEEEEEE),
+        disabledUncheckedBorderColor = if (isDark) Color(0xFF3A3A3A) else Color(0xFFD0D0D0)
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -95,17 +122,44 @@ fun SettingsScreen(
     var pinDigits by remember { mutableStateOf("") }
     var pinHint by remember { mutableStateOf("") }
 
+    fun enableReminderAndNotify() {
+        onSetReminderEnabled(true)
+        ReminderScheduler.scheduleDaily9Pm(context)
+        scope.launch {
+            val result = snackbarHostState.showSnackbar(
+                message = "9 PM reminder is on",
+                actionLabel = "Test"
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                ReminderWorker.postReminderNotification(context)
+            }
+        }
+    }
+
+    fun openAppNotificationSettings() {
+        onSuppressNextLock()
+        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        }
+        runCatching { context.startActivity(intent) }
+    }
+
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            onSetReminderEnabled(true)
-            ReminderScheduler.scheduleDaily9Pm(context)
+            enableReminderAndNotify()
         } else {
             onSetReminderEnabled(false)
             ReminderScheduler.cancel(context)
             scope.launch {
-                snackbarHostState.showSnackbar("Notification permission needed for 9 PM reminder")
+                val res = snackbarHostState.showSnackbar(
+                    message = "Allow notifications in phone settings",
+                    actionLabel = "Open"
+                )
+                if (res == SnackbarResult.ActionPerformed) {
+                    openAppNotificationSettings()
+                }
             }
         }
     }
@@ -128,20 +182,19 @@ fun SettingsScreen(
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets.safeDrawing,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .statusBarsPadding()
-                .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
@@ -179,15 +232,13 @@ fun SettingsScreen(
                                         Manifest.permission.POST_NOTIFICATIONS
                                     ) == PackageManager.PERMISSION_GRANTED
                                     if (granted) {
-                                        onSetReminderEnabled(true)
-                                        ReminderScheduler.scheduleDaily9Pm(context)
+                                        enableReminderAndNotify()
                                     } else {
                                         onSuppressNextLock()
                                         notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                                     }
                                 } else {
-                                    onSetReminderEnabled(true)
-                                    ReminderScheduler.scheduleDaily9Pm(context)
+                                    enableReminderAndNotify()
                                 }
                             } else {
                                 onSetReminderEnabled(false)
@@ -216,11 +267,44 @@ fun SettingsScreen(
                 Switch(
                     checked = reminderEnabled,
                     onCheckedChange = null,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                        checkedTrackColor = MaterialTheme.colorScheme.primary
-                    )
+                    colors = calmSwitchColors()
                 )
+            }
+
+            if (reminderEnabled) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 24.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            val posted = ReminderWorker.postReminderNotification(context)
+                            if (!posted) {
+                                scope.launch {
+                                    val res = snackbarHostState.showSnackbar(
+                                        message = "Allow notifications in phone settings",
+                                        actionLabel = "Open"
+                                    )
+                                    if (res == SnackbarResult.ActionPerformed) {
+                                        openAppNotificationSettings()
+                                    }
+                                }
+                            } else {
+                                scope.launch {
+                                    snackbarHostState.showSnackbar("Test reminder sent")
+                                }
+                            }
+                        }
+                        .padding(horizontal = 24.dp, vertical = 16.dp)
+                ) {
+                    Text(
+                        text = "Send test reminder",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
 
             HorizontalDivider(
@@ -362,10 +446,7 @@ fun SettingsScreen(
                 Switch(
                     checked = securitySettings.pinEnabled,
                     onCheckedChange = null,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                        checkedTrackColor = MaterialTheme.colorScheme.primary
-                    )
+                    colors = calmSwitchColors()
                 )
             }
 
@@ -457,10 +538,7 @@ fun SettingsScreen(
                     checked = securitySettings.fingerprintEnabled,
                     enabled = fpToggleEnabled,
                     onCheckedChange = null,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                        checkedTrackColor = MaterialTheme.colorScheme.primary
-                    )
+                    colors = calmSwitchColors()
                 )
             }
 
@@ -468,6 +546,7 @@ fun SettingsScreen(
                 modifier = Modifier.padding(horizontal = 24.dp),
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
             )
+            Spacer(modifier = Modifier.height(16.dp))
         }
     }
 

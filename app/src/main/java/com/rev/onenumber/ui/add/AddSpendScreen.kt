@@ -8,13 +8,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -25,6 +26,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -35,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -64,23 +67,20 @@ fun AddSpendScreen(
     val canSave = amountPaise > 0L && !isSaving
     val haptic = LocalHapticFeedback.current
 
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background
-    ) {
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets.safeDrawing
+    ) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 12.dp),
+                .padding(innerPadding)
+                .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             // Top bar: Back + title + Settings
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -130,12 +130,13 @@ fun AddSpendScreen(
                     .padding(vertical = 8.dp)
             )
 
-            // Custom large numeric keypad
+            // Custom large numeric keypad scaled across available height
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f),
-                verticalArrangement = Arrangement.Center
+                    .weight(1f)
+                    .padding(vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 val rows = listOf(
                     listOf('1', '2', '3'),
@@ -144,7 +145,9 @@ fun AddSpendScreen(
                 )
                 rows.forEach { row ->
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         row.forEach { digit ->
@@ -154,15 +157,18 @@ fun AddSpendScreen(
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     rawDigits = AmountInputHelper.appendDigit(rawDigits, digit)
                                 },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxSize()
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
                 }
 
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -173,7 +179,9 @@ fun AddSpendScreen(
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             rawDigits = AmountInputHelper.appendDigit(rawDigits, '0')
                         },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxSize()
                     )
                     KeypadBackspaceButton(
                         onClick = {
@@ -184,7 +192,9 @@ fun AddSpendScreen(
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                             rawDigits = ""
                         },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxSize()
                     )
                 }
             }
@@ -193,7 +203,7 @@ fun AddSpendScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 8.dp)
+                    .padding(top = 8.dp, bottom = 12.dp)
             ) {
                 Text(
                     text = if (isAddMoney) "Added via" else "Paid by",
@@ -236,7 +246,7 @@ fun AddSpendScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
                 if (isAddMoney) {
                     Button(
@@ -251,7 +261,7 @@ fun AddSpendScreen(
                         shape = RoundedCornerShape(24.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = OneNumberTheme.colors.credit,
-                            contentColor = androidx.compose.ui.graphics.Color.White,
+                            contentColor = Color.White,
                             disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
                             disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
                         ),
@@ -293,7 +303,7 @@ fun AddSpendScreen(
                                     ),
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(58.dp)
+                                        .height(56.dp)
                                 ) {
                                     Text(
                                         text = category.label,
@@ -320,7 +330,7 @@ private fun KeypadDigitButton(
         onClick = onClick,
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.background,
-        modifier = modifier.height(62.dp)
+        modifier = modifier.heightIn(min = 48.dp, max = 72.dp)
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(
@@ -343,7 +353,7 @@ private fun KeypadBackspaceButton(
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .height(62.dp)
+            .heightIn(min = 48.dp, max = 72.dp)
             .clip(RoundedCornerShape(18.dp))
             .combinedClickable(
                 onClick = onClick,
