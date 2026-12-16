@@ -22,8 +22,8 @@ data class OneNumberSemanticColors(
 )
 
 private val LightSemanticColors = OneNumberSemanticColors(
-    credit = Color(0xFF1B7F4B),
-    debit = Color(0xFFB3261E),
+    credit = Color(0xFF196B40),
+    debit = Color(0xFFA62821),
     isDark = false
 )
 
@@ -36,27 +36,27 @@ private val DarkSemanticColors = OneNumberSemanticColors(
 val LocalOneNumberColors = staticCompositionLocalOf { LightSemanticColors }
 
 private val LightColorScheme = lightColorScheme(
-    primary = Color(0xFF111111),
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFEBEBEB),
-    onPrimaryContainer = Color(0xFF111111),
-    secondary = Color(0xFF555555),
-    onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFF2F2F2),
-    onSecondaryContainer = Color(0xFF1C1C1C),
-    background = Color(0xFFFAFAFA),
-    onBackground = Color(0xFF111111),
-    surface = Color(0xFFFAFAFA),
-    onSurface = Color(0xFF111111),
-    surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFF5F5F5),
-    surfaceContainer = Color(0xFFF0F0F0),
-    surfaceContainerHigh = Color(0xFFEBEBEB),
-    surfaceContainerHighest = Color(0xFFE0E0E0),
-    surfaceVariant = Color(0xFFF0F0F0),
-    onSurfaceVariant = Color(0xFF666666),
-    outline = Color(0xFF9E9E9E),
-    outlineVariant = Color(0xFFE0E0E0)
+    primary = Color(0xFF1E1E1C),
+    onPrimary = Color(0xFFF3F1ED),
+    primaryContainer = Color(0xFFD4D2CB),
+    onPrimaryContainer = Color(0xFF1C1C1A),
+    secondary = Color(0xFF52504C),
+    onSecondary = Color(0xFFF3F1ED),
+    secondaryContainer = Color(0xFFDDDCD6),
+    onSecondaryContainer = Color(0xFF1E1E1C),
+    background = Color(0xFFE9E7E2),
+    onBackground = Color(0xFF1C1C1A),
+    surface = Color(0xFFE9E7E2),
+    onSurface = Color(0xFF1C1C1A),
+    surfaceContainerLowest = Color(0xFFF2F0EC),
+    surfaceContainerLow = Color(0xFFE3E1DC),
+    surfaceContainer = Color(0xFFDCDAD4),
+    surfaceContainerHigh = Color(0xFFD5D3CC),
+    surfaceContainerHighest = Color(0xFFCCCAC3),
+    surfaceVariant = Color(0xFFDDDCD6),
+    onSurfaceVariant = Color(0xFF55534E),
+    outline = Color(0xFF83817A),
+    outlineVariant = Color(0xFFC8C6BE)
 )
 
 private val DarkColorScheme = darkColorScheme(

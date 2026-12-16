@@ -107,17 +107,17 @@ private fun calmSwitchColors(): SwitchColors {
     val isDark = OneNumberTheme.colors.isDark
     val credit = OneNumberTheme.colors.credit
     return SwitchDefaults.colors(
-        checkedThumbColor = if (isDark) Color(0xFF0D0D0D) else Color.White,
+        checkedThumbColor = if (isDark) Color(0xFF0D0D0D) else Color(0xFFF3F1ED),
         checkedTrackColor = credit,
         checkedBorderColor = Color.Transparent,
-        uncheckedThumbColor = if (isDark) Color(0xFFD4D4D4) else Color.White,
-        uncheckedTrackColor = if (isDark) Color(0xFF2C2C2C) else Color(0xFFDADADA),
-        uncheckedBorderColor = if (isDark) Color(0xFF5A5A5A) else Color(0xFFB5B5B5),
-        disabledCheckedThumbColor = if (isDark) Color(0xFF0D0D0D) else Color.White,
+        uncheckedThumbColor = if (isDark) Color(0xFFD4D4D4) else Color(0xFFF3F1ED),
+        uncheckedTrackColor = if (isDark) Color(0xFF2C2C2C) else Color(0xFFCCCAC3),
+        uncheckedBorderColor = if (isDark) Color(0xFF5A5A5A) else Color(0xFF83817A),
+        disabledCheckedThumbColor = if (isDark) Color(0xFF0D0D0D) else Color(0xFFF3F1ED),
         disabledCheckedTrackColor = credit.copy(alpha = 0.5f),
-        disabledUncheckedThumbColor = if (isDark) Color(0xFF707070) else Color(0xFFF5F5F5),
-        disabledUncheckedTrackColor = if (isDark) Color(0xFF1F1F1F) else Color(0xFFEEEEEE),
-        disabledUncheckedBorderColor = if (isDark) Color(0xFF3A3A3A) else Color(0xFFD0D0D0)
+        disabledUncheckedThumbColor = if (isDark) Color(0xFF707070) else Color(0xFFE5E3DE),
+        disabledUncheckedTrackColor = if (isDark) Color(0xFF1F1F1F) else Color(0xFFDCDAD4),
+        disabledUncheckedBorderColor = if (isDark) Color(0xFF3A3A3A) else Color(0xFFA8A69F)
     )
 }
 
