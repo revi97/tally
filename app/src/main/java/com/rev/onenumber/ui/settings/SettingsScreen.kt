@@ -53,11 +53,8 @@ import com.rev.onenumber.ui.lock.PinDotsRow
 import com.rev.onenumber.ui.lock.PinKeypad
 import com.rev.onenumber.util.BiometricHelper
 import com.rev.onenumber.util.BiometricStatus
-import com.rev.onenumber.util.CsvExporter
-import kotlinx.coroutines.Dispatchers
+import com.rev.onenumber.util.CsvShareHelper
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.time.LocalDate
 
 private enum class PinFlowMode {
     CREATE,
@@ -112,14 +109,7 @@ fun SettingsScreen(
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             val spends = onLoadSpendsForExport()
-            val csv = CsvExporter.buildCsv(spends)
-            val wrote = withContext(Dispatchers.IO) {
-                runCatching {
-                    context.contentResolver.openOutputStream(uri)?.use { stream ->
-                        stream.write(csv.toByteArray(Charsets.UTF_8))
-                    } != null
-                }.getOrDefault(false)
-            }
+            val wrote = CsvShareHelper.writeCsvToUri(context, uri, spends)
             if (wrote) {
                 val noun = if (spends.size == 1) "entry" else "entries"
                 snackbarHostState.showSnackbar("Exported ${spends.size} $noun")
@@ -232,8 +222,7 @@ fun SettingsScreen(
                     .fillMaxWidth()
                     .clickable {
                         onSuppressNextLock()
-                        val defaultName = "one-number-spends-${LocalDate.now()}.csv"
-                        createCsvLauncher.launch(defaultName)
+                        createCsvLauncher.launch(CsvShareHelper.defaultFilename())
                     }
                     .padding(horizontal = 24.dp, vertical = 20.dp)
             ) {
@@ -244,7 +233,39 @@ fun SettingsScreen(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Save all spends to your phone",
+                    text = "Save all entries to your phone",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 24.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+            )
+
+            // Share CSV
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        scope.launch {
+                            val spends = onLoadSpendsForExport()
+                            val shareIntent = CsvShareHelper.buildShareIntent(context, spends)
+                            onSuppressNextLock()
+                            context.startActivity(shareIntent)
+                        }
+                    }
+                    .padding(horizontal = 24.dp, vertical = 20.dp)
+            ) {
+                Text(
+                    text = "Share CSV",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Send CSV via another app",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

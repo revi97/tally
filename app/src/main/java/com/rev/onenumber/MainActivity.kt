@@ -269,6 +269,7 @@ class MainActivity : FragmentActivity() {
                                 today = currentDate,
                                 onBack = navigateBack,
                                 onSettingsClick = { navigateTo(Screen.SETTINGS) },
+                                onSuppressNextLock = { suppressNextBackgroundLock = true },
                                 onUpdateSpend = viewModel::updateSpend,
                                 onDeleteSpend = viewModel::deleteSpend
                             )

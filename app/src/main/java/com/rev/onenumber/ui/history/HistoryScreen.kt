@@ -1,5 +1,7 @@
 package com.rev.onenumber.ui.history
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -28,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -39,6 +42,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -48,6 +53,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,6 +61,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
@@ -65,11 +72,13 @@ import com.rev.onenumber.data.EntryType
 import com.rev.onenumber.data.PaymentType
 import com.rev.onenumber.data.SpendCategory
 import com.rev.onenumber.data.SpendEntity
+import com.rev.onenumber.util.CsvShareHelper
 import com.rev.onenumber.util.CurrencyFormatter
 import com.rev.onenumber.util.DateTimeUtils
 import com.rev.onenumber.util.HistoryGrouping
 import com.rev.onenumber.util.SpendBar
 import com.rev.onenumber.util.SpendChartHelper
+import kotlinx.coroutines.launch
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.LocalDate
@@ -87,9 +96,13 @@ fun HistoryScreen(
     today: LocalDate,
     onBack: () -> Unit,
     onSettingsClick: () -> Unit,
+    onSuppressNextLock: () -> Unit,
     onUpdateSpend: (SpendEntity) -> Unit,
     onDeleteSpend: (Long) -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
     val zoneId = remember { ZoneId.systemDefault() }
     val groups = remember(spends, today) {
         HistoryGrouping.groupByDay(spends, today, zoneId)
@@ -97,8 +110,24 @@ fun HistoryScreen(
     var editingSpend by remember { mutableStateOf<SpendEntity?>(null) }
     var showGraph by remember { mutableStateOf(false) }
 
+    val exportCsvLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val wrote = CsvShareHelper.writeCsvToUri(context, uri, spends)
+            if (wrote) {
+                val noun = if (spends.size == 1) "entry" else "entries"
+                snackbarHostState.showSnackbar("Exported ${spends.size} $noun")
+            } else {
+                snackbarHostState.showSnackbar("Could not save CSV file")
+            }
+        }
+    }
+
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background
+        containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -140,6 +169,22 @@ fun HistoryScreen(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = {
+                            onSuppressNextLock()
+                            exportCsvLauncher.launch(CsvShareHelper.defaultFilename())
+                        },
+                        modifier = Modifier
+                            .size(44.dp)
+                            .semantics { contentDescription = "Export to CSV" }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.FileDownload,
+                            contentDescription = "Export to CSV",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
                     IconButton(
                         onClick = { showGraph = !showGraph },
                         modifier = Modifier
