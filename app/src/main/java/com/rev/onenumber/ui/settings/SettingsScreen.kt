@@ -31,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
@@ -55,6 +56,7 @@ import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,8 +68,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.rev.onenumber.data.AppCurrency
 import com.rev.onenumber.data.ReminderTime
 import com.rev.onenumber.data.SecuritySettings
@@ -120,6 +126,7 @@ private fun calmSwitchColors(): SwitchColors {
 fun SettingsScreen(
     reminderEnabled: Boolean,
     reminderTime: ReminderTime = ReminderTime(),
+    notificationPermissionAsked: Boolean = false,
     currency: AppCurrency,
     localCurrency: AppCurrency = currency,
     fxRates: FxRatesSnapshot = FxRatesSnapshot(),
@@ -128,6 +135,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onSetReminderEnabled: (Boolean) -> Unit,
     onSetReminderTime: (Int, Int) -> Unit = { _, _ -> },
+    onMarkNotificationPermissionAsked: () -> Unit = {},
     onSetCurrency: (AppCurrency) -> Unit,
     onSetLocalCurrency: (AppCurrency) -> Unit = {},
     onRefreshRates: suspend () -> Boolean = { false },
@@ -140,18 +148,35 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val activity = context as? FragmentActivity
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val biometricStatus = remember { BiometricHelper.getStatus(context) }
 
     var activeCurrencyPicker by remember { mutableStateOf<CurrencyPickerTarget?>(null) }
     var showReminderTimePicker by remember { mutableStateOf(false) }
+    var showNotificationSettingsDialog by remember { mutableStateOf(false) }
+    var enableReminderAfterPermission by remember { mutableStateOf(false) }
+    var notificationsAllowed by remember {
+        mutableStateOf(ReminderWorker.areNotificationsEnabled(context))
+    }
     var activePinFlow by remember { mutableStateOf<PinFlowMode?>(null) }
     var firstEntryPin by remember { mutableStateOf("") }
     var pinDigits by remember { mutableStateOf("") }
     var pinHint by remember { mutableStateOf("") }
 
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                notificationsAllowed = ReminderWorker.areNotificationsEnabled(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     fun enableReminderAndNotify() {
+        notificationsAllowed = ReminderWorker.areNotificationsEnabled(context)
         onSetReminderEnabled(true)
         ReminderScheduler.scheduleDaily(context, reminderTime.hour, reminderTime.minute)
         scope.launch {
@@ -176,20 +201,57 @@ fun SettingsScreen(
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) {
-            enableReminderAndNotify()
-        } else {
-            onSetReminderEnabled(false)
-            ReminderScheduler.cancel(context)
-            scope.launch {
-                val res = snackbarHostState.showSnackbar(
-                    message = "Allow notifications in phone settings",
-                    actionLabel = "Open"
-                )
-                if (res == SnackbarResult.ActionPerformed) {
-                    openAppNotificationSettings()
-                }
+        val nowAllowed = granted && ReminderWorker.areNotificationsEnabled(context)
+        notificationsAllowed = nowAllowed
+        val shouldEnableReminder = enableReminderAfterPermission
+        enableReminderAfterPermission = false
+
+        if (nowAllowed) {
+            if (shouldEnableReminder) {
+                enableReminderAndNotify()
+            } else {
+                scope.launch { snackbarHostState.showSnackbar("Notifications allowed") }
             }
+        } else {
+            if (shouldEnableReminder) {
+                onSetReminderEnabled(false)
+                ReminderScheduler.cancel(context)
+            }
+            showNotificationSettingsDialog = true
+        }
+    }
+
+    fun requestNotificationPermission(enableReminderOnGrant: Boolean) {
+        enableReminderAfterPermission = enableReminderOnGrant
+        if (ReminderWorker.areNotificationsEnabled(context)) {
+            notificationsAllowed = true
+            enableReminderAfterPermission = false
+            if (enableReminderOnGrant) {
+                enableReminderAndNotify()
+            } else {
+                openAppNotificationSettings()
+            }
+            return
+        }
+
+        val hasRuntimePermission = ReminderWorker.hasPostNotificationPermission(context)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasRuntimePermission) {
+            val canShowSystemPrompt = !notificationPermissionAsked ||
+                (activity != null && ActivityCompat.shouldShowRequestPermissionRationale(
+                    activity,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ))
+            if (canShowSystemPrompt) {
+                onMarkNotificationPermissionAsked()
+                onSuppressNextLock()
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                enableReminderAfterPermission = false
+                showNotificationSettingsDialog = true
+            }
+        } else {
+            enableReminderAfterPermission = false
+            showNotificationSettingsDialog = true
         }
     }
 
@@ -255,20 +317,7 @@ fun SettingsScreen(
                         role = Role.Switch,
                         onValueChange = { wantEnabled ->
                             if (wantEnabled) {
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                    val granted = ContextCompat.checkSelfPermission(
-                                        context,
-                                        Manifest.permission.POST_NOTIFICATIONS
-                                    ) == PackageManager.PERMISSION_GRANTED
-                                    if (granted) {
-                                        enableReminderAndNotify()
-                                    } else {
-                                        onSuppressNextLock()
-                                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                    }
-                                } else {
-                                    enableReminderAndNotify()
-                                }
+                                requestNotificationPermission(enableReminderOnGrant = true)
                             } else {
                                 onSetReminderEnabled(false)
                                 ReminderScheduler.cancel(context)
@@ -342,20 +391,14 @@ fun SettingsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable {
-                            val posted = ReminderWorker.postReminderNotification(context)
-                            if (!posted) {
-                                scope.launch {
-                                    val res = snackbarHostState.showSnackbar(
-                                        message = "Allow notifications in phone settings",
-                                        actionLabel = "Open"
-                                    )
-                                    if (res == SnackbarResult.ActionPerformed) {
-                                        openAppNotificationSettings()
-                                    }
-                                }
+                            if (!ReminderWorker.areNotificationsEnabled(context)) {
+                                requestNotificationPermission(enableReminderOnGrant = false)
                             } else {
+                                val posted = ReminderWorker.postReminderNotification(context)
                                 scope.launch {
-                                    snackbarHostState.showSnackbar("Test reminder sent")
+                                    snackbarHostState.showSnackbar(
+                                        if (posted) "Test reminder sent" else "Could not post notification"
+                                    )
                                 }
                             }
                         }
@@ -367,6 +410,49 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            }
+
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 24.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        if (notificationsAllowed) {
+                            openAppNotificationSettings()
+                        } else {
+                            requestNotificationPermission(enableReminderOnGrant = false)
+                        }
+                    }
+                    .padding(horizontal = 24.dp, vertical = 18.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
+                    Text(
+                        text = "Notification permission",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = if (notificationsAllowed) "Allowed" else "Off · Tap to allow notifications",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (notificationsAllowed) {
+                            OneNumberTheme.colors.credit
+                        } else {
+                            OneNumberTheme.colors.debit
+                        }
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Outlined.Notifications,
+                    contentDescription = "Notification permission",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
             HorizontalDivider(
@@ -789,6 +875,42 @@ fun SettingsScreen(
                 )
             }
         }
+    }
+
+    if (showNotificationSettingsDialog) {
+        AlertDialog(
+            onDismissRequest = { showNotificationSettingsDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = {
+                Text(
+                    text = "Allow notifications",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+            },
+            text = {
+                Text(
+                    text = "Notifications are currently turned off for One Number. Open Android Settings and enable Notifications to receive daily reminders.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showNotificationSettingsDialog = false
+                        openAppNotificationSettings()
+                    }
+                ) {
+                    Text("Open settings")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNotificationSettingsDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 
     if (showReminderTimePicker) {

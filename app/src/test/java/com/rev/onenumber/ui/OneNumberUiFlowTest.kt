@@ -131,6 +131,7 @@ class OneNumberUiFlowTest {
         composeRule.onNodeWithText("Reminder time").performScrollTo().performClick()
         composeRule.onNodeWithText("Cancel").assertIsDisplayed()
         composeRule.onNodeWithText("Save").performClick()
+        composeRule.onNodeWithText("Notification permission").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Export to CSV").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Share CSV").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Currency").performScrollTo().assertIsDisplayed()

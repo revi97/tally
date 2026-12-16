@@ -1,12 +1,16 @@
 package com.rev.onenumber
 
+import android.Manifest
 import android.content.Intent
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -27,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.core.view.WindowCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.rev.onenumber.reminder.ReminderWorker
 import com.rev.onenumber.ui.OneNumberViewModel
 import com.rev.onenumber.ui.add.AddSpendScreen
 import com.rev.onenumber.ui.history.HistoryScreen
@@ -95,6 +100,7 @@ class MainActivity : FragmentActivity() {
                 val currentDate by viewModel.currentDate.collectAsStateWithLifecycle()
                 val reminderEnabled by viewModel.reminderEnabled.collectAsStateWithLifecycle()
                 val reminderTime by viewModel.reminderTime.collectAsStateWithLifecycle()
+                val notificationPermissionAsked by viewModel.notificationPermissionAsked.collectAsStateWithLifecycle()
                 val currency by viewModel.currency.collectAsStateWithLifecycle()
                 val localCurrency by viewModel.localCurrency.collectAsStateWithLifecycle()
                 val fxRates by viewModel.fxRates.collectAsStateWithLifecycle()
@@ -103,10 +109,37 @@ class MainActivity : FragmentActivity() {
                 val scope = rememberCoroutineScope()
                 val saveableStateHolder = rememberSaveableStateHolder()
                 var undoDismissJob by remember { mutableStateOf<Job?>(null) }
+                val startupNotificationPermissionLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.RequestPermission()
+                ) { granted ->
+                    suppressNextBackgroundLock = false
+                    if (granted) {
+                        ReminderWorker.ensureChannel(this@MainActivity)
+                    }
+                }
 
                 LaunchedEffect(currency, localCurrency) {
                     if (currency != localCurrency) {
                         viewModel.refreshExchangeRatesIfNeeded()
+                    }
+                }
+
+                val ready = initialLockChecked && securitySettings != null && darkModeState != null
+
+                LaunchedEffect(ready, isUnlocked, notificationPermissionAsked) {
+                    if (
+                        ready &&
+                        isUnlocked &&
+                        notificationPermissionAsked == false
+                    ) {
+                        viewModel.markNotificationPermissionAsked()
+                        if (
+                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            !ReminderWorker.hasPostNotificationPermission(this@MainActivity)
+                        ) {
+                            suppressNextBackgroundLock = true
+                            startupNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        }
                     }
                 }
 
@@ -119,7 +152,6 @@ class MainActivity : FragmentActivity() {
                 }
 
                 val currentScreen = viewModel.backStack.lastOrNull() ?: Screen.HOME
-                val ready = initialLockChecked && securitySettings != null && darkModeState != null
 
                 BackHandler(enabled = ready && isUnlocked && viewModel.backStack.size > 1) {
                     viewModel.navigateBack()
@@ -271,6 +303,7 @@ class MainActivity : FragmentActivity() {
                             SettingsScreen(
                                 reminderEnabled = reminderEnabled,
                                 reminderTime = reminderTime,
+                                notificationPermissionAsked = notificationPermissionAsked ?: false,
                                 currency = currency,
                                 localCurrency = localCurrency,
                                 fxRates = fxRates,
@@ -279,6 +312,7 @@ class MainActivity : FragmentActivity() {
                                 onBack = { viewModel.navigateBack() },
                                 onSetReminderEnabled = viewModel::setReminderEnabled,
                                 onSetReminderTime = viewModel::setReminderTime,
+                                onMarkNotificationPermissionAsked = viewModel::markNotificationPermissionAsked,
                                 onSetCurrency = viewModel::setCurrency,
                                 onSetLocalCurrency = viewModel::setLocalCurrency,
                                 onRefreshRates = viewModel::refreshExchangeRatesNow,

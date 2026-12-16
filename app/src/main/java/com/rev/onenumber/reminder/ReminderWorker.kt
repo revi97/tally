@@ -18,6 +18,7 @@ import com.rev.onenumber.R
 import com.rev.onenumber.data.SettingsRepository
 import com.rev.onenumber.data.SpendDatabase
 import kotlinx.coroutines.flow.first
+import java.time.LocalDate
 
 class ReminderWorker(
     appContext: Context,
@@ -25,11 +26,7 @@ class ReminderWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
-        val settingsDao = SpendDatabase.getInstance(applicationContext).settingsDao()
-        val enabled = SettingsRepository(settingsDao).reminderEnabled.first()
-        if (!enabled) return Result.success()
-
-        postReminderNotification(applicationContext)
+        postIfEnabledAndDue(applicationContext)
         return Result.success()
     }
 
@@ -44,9 +41,46 @@ class ReminderWorker(
                 "Daily reminder",
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
-                description = "Quiet 9 PM daily reminder to log spends"
+                description = "Daily reminder to log your spends"
             }
             manager.createNotificationChannel(channel)
+        }
+
+        fun hasPostNotificationPermission(context: Context): Boolean {
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+            } else {
+                true
+            }
+        }
+
+        fun areNotificationsEnabled(context: Context): Boolean {
+            if (!hasPostNotificationPermission(context)) return false
+            if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            val channel = manager.getNotificationChannel(CHANNEL_ID)
+            return channel == null || channel.importance != NotificationManager.IMPORTANCE_NONE
+        }
+
+        suspend fun postIfEnabledAndDue(
+            context: Context,
+            today: LocalDate = LocalDate.now()
+        ): Boolean {
+            val settingsDao = SpendDatabase.getInstance(context).settingsDao()
+            val settings = SettingsRepository(settingsDao)
+            if (!settings.reminderEnabled.first()) return false
+
+            val todayKey = today.toString()
+            if (settings.getLastReminderPostedDate() == todayKey) return false
+
+            val posted = postReminderNotification(context)
+            if (posted) {
+                settings.setLastReminderPostedDate(todayKey)
+            }
+            return posted
         }
 
         fun postReminderNotification(context: Context): Boolean {
@@ -57,6 +91,7 @@ class ReminderWorker(
                 ) == PackageManager.PERMISSION_GRANTED
                 if (!granted) return false
             }
+            if (!areNotificationsEnabled(context)) return false
 
             ensureChannel(context)
 
@@ -79,8 +114,12 @@ class ReminderWorker(
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 .build()
 
-            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
-            return true
+            return try {
+                NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
+                true
+            } catch (_: SecurityException) {
+                false
+            }
         }
     }
 }

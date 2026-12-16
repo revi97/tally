@@ -192,4 +192,20 @@ class RoomAndSettingsIntegrationTest {
         assertNotNull(nm.getNotificationChannel("daily_reminder"))
         assertEquals(1, Shadows.shadowOf(nm).size())
     }
+
+    @Test
+    fun reminderWorkerPostsAtMostOncePerDayWhenEnabled() = runBlocking {
+        SpendDatabase.resetInstanceForTests()
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        Shadows.shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
+        val settings = SettingsRepository(SpendDatabase.getInstance(app).settingsDao())
+        settings.setReminderEnabled(true)
+
+        val day1 = java.time.LocalDate.of(2026, 12, 16)
+        val day2 = java.time.LocalDate.of(2026, 12, 17)
+        assertTrue(ReminderWorker.postIfEnabledAndDue(app, today = day1))
+        assertFalse(ReminderWorker.postIfEnabledAndDue(app, today = day1))
+        assertTrue(ReminderWorker.postIfEnabledAndDue(app, today = day2))
+        SpendDatabase.resetInstanceForTests()
+    }
 }

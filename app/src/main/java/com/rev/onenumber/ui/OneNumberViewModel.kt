@@ -70,6 +70,14 @@ class OneNumberViewModel(
             initialValue = ReminderTime()
         )
 
+    val notificationPermissionAsked: StateFlow<Boolean?> = settingsRepository
+        .notificationPermissionAsked
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = null
+        )
+
     val securitySettings: StateFlow<SecuritySettings?> = settingsRepository
         .securitySettings
         .stateIn(
@@ -218,6 +226,12 @@ class OneNumberViewModel(
     fun setReminderTime(hour: Int, minute: Int) {
         viewModelScope.launch {
             settingsRepository.setReminderTime(hour, minute)
+        }
+    }
+
+    fun markNotificationPermissionAsked() {
+        viewModelScope.launch {
+            settingsRepository.setNotificationPermissionAsked(true)
         }
     }
 

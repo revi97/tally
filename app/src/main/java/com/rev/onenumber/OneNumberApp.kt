@@ -5,6 +5,7 @@ import com.rev.onenumber.data.ExchangeRateService
 import com.rev.onenumber.data.SettingsRepository
 import com.rev.onenumber.data.SpendDatabase
 import com.rev.onenumber.data.SpendRepository
+import com.rev.onenumber.reminder.ReminderWorker
 import com.rev.onenumber.widget.SpendWidgetUpdater
 
 class OneNumberApp : Application() {
@@ -22,4 +23,9 @@ class OneNumberApp : Application() {
         )
     }
     var exchangeRateService: ExchangeRateService = ExchangeRateService()
+
+    override fun onCreate() {
+        super.onCreate()
+        ReminderWorker.ensureChannel(this)
+    }
 }

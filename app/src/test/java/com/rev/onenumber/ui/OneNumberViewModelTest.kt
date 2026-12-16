@@ -165,15 +165,18 @@ class OneNumberViewModelTest {
     private class FakeAppSettings : AppSettings {
         private val reminder = MutableStateFlow(false)
         private val reminderTimeFlow = MutableStateFlow(ReminderTime())
+        private val permissionAskedFlow = MutableStateFlow(false)
         private val security = MutableStateFlow(SecuritySettings())
         private val darkMode = MutableStateFlow<Boolean?>(null)
         private val selectedCurrency = MutableStateFlow(AppCurrency.INR)
         private val selectedLocalCurrency = MutableStateFlow(AppCurrency.INR)
         private val fxRatesFlow = MutableStateFlow(FxRatesSnapshot())
         private var storedPin: String? = null
+        private var lastReminderPostedDate: String? = null
 
         override val reminderEnabled: Flow<Boolean> = reminder
         override val reminderTime: Flow<ReminderTime> = reminderTimeFlow
+        override val notificationPermissionAsked: Flow<Boolean> = permissionAskedFlow
         override val securitySettings: Flow<SecuritySettings> = security
         override val darkModeOverride: Flow<Boolean?> = darkMode
         override val currency: Flow<AppCurrency> = selectedCurrency
@@ -186,6 +189,16 @@ class OneNumberViewModelTest {
 
         override suspend fun setReminderTime(hour: Int, minute: Int) {
             reminderTimeFlow.value = ReminderTime(hour, minute)
+        }
+
+        override suspend fun setNotificationPermissionAsked(asked: Boolean) {
+            permissionAskedFlow.value = asked
+        }
+
+        override suspend fun getLastReminderPostedDate(): String? = lastReminderPostedDate
+
+        override suspend fun setLastReminderPostedDate(date: String) {
+            lastReminderPostedDate = date
         }
 
         override suspend fun setPin(pin: String) {

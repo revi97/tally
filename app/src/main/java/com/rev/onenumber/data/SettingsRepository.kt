@@ -22,6 +22,7 @@ data class DarkModeState(
 interface AppSettings {
     val reminderEnabled: Flow<Boolean>
     val reminderTime: Flow<ReminderTime>
+    val notificationPermissionAsked: Flow<Boolean>
     val securitySettings: Flow<SecuritySettings>
     val darkModeOverride: Flow<Boolean?>
     val currency: Flow<AppCurrency>
@@ -29,6 +30,9 @@ interface AppSettings {
     val fxRates: Flow<FxRatesSnapshot>
     suspend fun setReminderEnabled(enabled: Boolean)
     suspend fun setReminderTime(hour: Int, minute: Int)
+    suspend fun setNotificationPermissionAsked(asked: Boolean)
+    suspend fun getLastReminderPostedDate(): String?
+    suspend fun setLastReminderPostedDate(date: String)
     suspend fun setPin(pin: String)
     suspend fun clearPin()
     suspend fun verifyPin(pin: String): Boolean
@@ -58,6 +62,10 @@ class SettingsRepository(
         val minute = map[KEY_REMINDER_MINUTE]?.toIntOrNull()?.takeIf { it in 0..59 }
             ?: ReminderTime.DEFAULT_MINUTE
         ReminderTime(hour = hour, minute = minute)
+    }
+
+    override val notificationPermissionAsked: Flow<Boolean> = settingsMap.map { map ->
+        map[KEY_NOTIFICATION_PERMISSION_ASKED]?.toBooleanStrictOrNull() ?: false
     }
 
     override val securitySettings: Flow<SecuritySettings> = settingsMap.map { map ->
@@ -107,6 +115,18 @@ class SettingsRepository(
         require(minute in 0..59) { "Minute must be in 0..59" }
         settingsDao.upsert(AppSettingEntity(KEY_REMINDER_HOUR, hour.toString()))
         settingsDao.upsert(AppSettingEntity(KEY_REMINDER_MINUTE, minute.toString()))
+    }
+
+    override suspend fun setNotificationPermissionAsked(asked: Boolean) {
+        settingsDao.upsert(AppSettingEntity(KEY_NOTIFICATION_PERMISSION_ASKED, asked.toString()))
+    }
+
+    override suspend fun getLastReminderPostedDate(): String? {
+        return settingsDao.getValue(KEY_LAST_REMINDER_POSTED_DATE)
+    }
+
+    override suspend fun setLastReminderPostedDate(date: String) {
+        settingsDao.upsert(AppSettingEntity(KEY_LAST_REMINDER_POSTED_DATE, date))
     }
 
     override suspend fun setPin(pin: String) {
@@ -178,6 +198,8 @@ class SettingsRepository(
         const val KEY_REMINDER_ENABLED = "daily_reminder_enabled"
         const val KEY_REMINDER_HOUR = "daily_reminder_hour"
         const val KEY_REMINDER_MINUTE = "daily_reminder_minute"
+        const val KEY_NOTIFICATION_PERMISSION_ASKED = "notification_permission_asked"
+        const val KEY_LAST_REMINDER_POSTED_DATE = "last_reminder_posted_date"
         const val KEY_PIN_HASH = "pin_hash"
         const val KEY_PIN_SALT = "pin_salt"
         const val KEY_FINGERPRINT_ENABLED = "fingerprint_enabled"
