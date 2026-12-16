@@ -1,6 +1,8 @@
 package com.rev.onenumber.ui
 
+import com.rev.onenumber.Screen
 import com.rev.onenumber.data.AppSettings
+import com.rev.onenumber.data.DarkModeState
 import com.rev.onenumber.data.EntryType
 import com.rev.onenumber.data.PaymentType
 import com.rev.onenumber.data.SecuritySettings
@@ -57,7 +59,7 @@ class OneNumberViewModelTest {
         val spendsJob = launch { vm.allSpends.collect() }
         val reminderJob = launch { vm.reminderEnabled.collect() }
         val securityJob = launch { vm.securitySettings.collect() }
-        val darkJob = launch { vm.darkModeOverride.collect() }
+        val darkJob = launch { vm.darkModeState.collect() }
         advanceUntilIdle()
 
         // Add money total (₹ 1,000) and spends debiting from it
@@ -98,20 +100,33 @@ class OneNumberViewModelTest {
         advanceUntilIdle()
 
         assertTrue(vm.reminderEnabled.value)
-        assertTrue(vm.securitySettings.value.pinEnabled)
-        assertTrue(vm.securitySettings.value.fingerprintEnabled)
+        assertTrue(vm.securitySettings.value!!.pinEnabled)
+        assertTrue(vm.securitySettings.value!!.fingerprintEnabled)
         assertTrue(vm.verifyPin("2468"))
         assertFalse(vm.verifyPin("0000"))
+
+        vm.lockIfEnabled()
+        assertFalse(vm.isUnlocked.value)
+        vm.unlock()
+        assertTrue(vm.isUnlocked.value)
+
+        vm.navigateTo(Screen.HISTORY)
+        vm.navigateTo(Screen.SETTINGS)
+        assertEquals(Screen.SETTINGS, vm.backStack.last())
+        vm.navigateBack()
+        assertEquals(Screen.HISTORY, vm.backStack.last())
+        vm.navigateBack()
+        assertEquals(Screen.HOME, vm.backStack.last())
 
         vm.clearPin()
         vm.setDarkMode(true)
         advanceUntilIdle()
-        assertFalse(vm.securitySettings.value.pinEnabled)
-        assertEquals(true, vm.darkModeOverride.value)
+        assertFalse(vm.securitySettings.value!!.pinEnabled)
+        assertEquals(true, vm.darkModeState.value?.overrideDark)
 
         vm.setDarkMode(false)
         advanceUntilIdle()
-        assertEquals(false, vm.darkModeOverride.value)
+        assertEquals(false, vm.darkModeState.value?.overrideDark)
 
         totalsJob.cancel()
         spendsJob.cancel()

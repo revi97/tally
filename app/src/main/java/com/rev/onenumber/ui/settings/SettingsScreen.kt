@@ -18,7 +18,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -161,6 +163,33 @@ fun SettingsScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .toggleable(
+                        value = reminderEnabled,
+                        role = Role.Switch,
+                        onValueChange = { wantEnabled ->
+                            if (wantEnabled) {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    val granted = ContextCompat.checkSelfPermission(
+                                        context,
+                                        Manifest.permission.POST_NOTIFICATIONS
+                                    ) == PackageManager.PERMISSION_GRANTED
+                                    if (granted) {
+                                        onSetReminderEnabled(true)
+                                        ReminderScheduler.scheduleDaily9Pm(context)
+                                    } else {
+                                        onSuppressNextLock()
+                                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    }
+                                } else {
+                                    onSetReminderEnabled(true)
+                                    ReminderScheduler.scheduleDaily9Pm(context)
+                                }
+                            } else {
+                                onSetReminderEnabled(false)
+                                ReminderScheduler.cancel(context)
+                            }
+                        }
+                    )
                     .padding(horizontal = 24.dp, vertical = 18.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -181,29 +210,7 @@ fun SettingsScreen(
 
                 Switch(
                     checked = reminderEnabled,
-                    onCheckedChange = { wantEnabled ->
-                        if (wantEnabled) {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                val granted = ContextCompat.checkSelfPermission(
-                                    context,
-                                    Manifest.permission.POST_NOTIFICATIONS
-                                ) == PackageManager.PERMISSION_GRANTED
-                                if (granted) {
-                                    onSetReminderEnabled(true)
-                                    ReminderScheduler.scheduleDaily9Pm(context)
-                                } else {
-                                    onSuppressNextLock()
-                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                }
-                            } else {
-                                onSetReminderEnabled(true)
-                                ReminderScheduler.scheduleDaily9Pm(context)
-                            }
-                        } else {
-                            onSetReminderEnabled(false)
-                            ReminderScheduler.cancel(context)
-                        }
-                    },
+                    onCheckedChange = null,
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                         checkedTrackColor = MaterialTheme.colorScheme.primary
@@ -253,7 +260,8 @@ fun SettingsScreen(
                             val spends = onLoadSpendsForExport()
                             val shareIntent = CsvShareHelper.buildShareIntent(context, spends)
                             onSuppressNextLock()
-                            context.startActivity(shareIntent)
+                            runCatching { context.startActivity(shareIntent) }
+                                .onFailure { snackbarHostState.showSnackbar("No app available to share CSV") }
                         }
                     }
                     .padding(horizontal = 24.dp, vertical = 20.dp)
@@ -288,6 +296,21 @@ fun SettingsScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .toggleable(
+                        value = securitySettings.pinEnabled,
+                        role = Role.Switch,
+                        onValueChange = { wantPin ->
+                            pinDigits = ""
+                            firstEntryPin = ""
+                            if (wantPin) {
+                                pinHint = "Choose a 4-digit PIN"
+                                activePinFlow = PinFlowMode.CREATE
+                            } else {
+                                pinHint = "Enter current PIN to turn off"
+                                activePinFlow = PinFlowMode.VERIFY_DISABLE
+                            }
+                        }
+                    )
                     .padding(horizontal = 24.dp, vertical = 16.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -308,17 +331,7 @@ fun SettingsScreen(
 
                 Switch(
                     checked = securitySettings.pinEnabled,
-                    onCheckedChange = { wantPin ->
-                        pinDigits = ""
-                        firstEntryPin = ""
-                        if (wantPin) {
-                            pinHint = "Choose a 4-digit PIN"
-                            activePinFlow = PinFlowMode.CREATE
-                        } else {
-                            pinHint = "Enter current PIN to turn off"
-                            activePinFlow = PinFlowMode.VERIFY_DISABLE
-                        }
-                    },
+                    onCheckedChange = null,
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                         checkedTrackColor = MaterialTheme.colorScheme.primary
@@ -356,9 +369,38 @@ fun SettingsScreen(
             )
 
             // Fingerprint unlock
+            val fpToggleEnabled = biometricStatus == BiometricStatus.READY || securitySettings.fingerprintEnabled
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .toggleable(
+                        value = securitySettings.fingerprintEnabled,
+                        enabled = fpToggleEnabled,
+                        role = Role.Switch,
+                        onValueChange = { wantFp ->
+                            if (!wantFp) {
+                                onSetFingerprintEnabled(false)
+                            } else if (activity != null && biometricStatus == BiometricStatus.READY) {
+                                onSuppressNextLock()
+                                BiometricHelper.showPrompt(
+                                    activity = activity,
+                                    title = "Enable fingerprint unlock",
+                                    subtitle = "Confirm your fingerprint",
+                                    negativeButtonText = "Cancel",
+                                    onSuccess = {
+                                        onSetFingerprintEnabled(true)
+                                    },
+                                    onCancelOrError = {
+                                        onSetFingerprintEnabled(false)
+                                    }
+                                )
+                            } else {
+                                scope.launch {
+                                    snackbarHostState.showSnackbar("Fingerprint is not set up on this phone")
+                                }
+                            }
+                        }
+                    )
                     .padding(horizontal = 24.dp, vertical = 16.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -383,30 +425,8 @@ fun SettingsScreen(
 
                 Switch(
                     checked = securitySettings.fingerprintEnabled,
-                    enabled = biometricStatus == BiometricStatus.READY || securitySettings.fingerprintEnabled,
-                    onCheckedChange = { wantFp ->
-                        if (!wantFp) {
-                            onSetFingerprintEnabled(false)
-                        } else if (activity != null && biometricStatus == BiometricStatus.READY) {
-                            onSuppressNextLock()
-                            BiometricHelper.showPrompt(
-                                activity = activity,
-                                title = "Enable fingerprint unlock",
-                                subtitle = "Confirm your fingerprint",
-                                negativeButtonText = "Cancel",
-                                onSuccess = {
-                                    onSetFingerprintEnabled(true)
-                                },
-                                onCancelOrError = {
-                                    onSetFingerprintEnabled(false)
-                                }
-                            )
-                        } else {
-                            scope.launch {
-                                snackbarHostState.showSnackbar("Fingerprint is not set up on this phone")
-                            }
-                        }
-                    },
+                    enabled = fpToggleEnabled,
+                    onCheckedChange = null,
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                         checkedTrackColor = MaterialTheme.colorScheme.primary

@@ -19,6 +19,10 @@ data class SecuritySettings(
     val isLockEnabled: Boolean get() = pinEnabled || fingerprintEnabled
 }
 
+data class DarkModeState(
+    val overrideDark: Boolean? = null
+)
+
 interface AppSettings {
     val reminderEnabled: Flow<Boolean>
     val securitySettings: Flow<SecuritySettings>
@@ -33,29 +37,32 @@ interface AppSettings {
 
 private val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
 
-class SettingsRepository(private val context: Context) : AppSettings {
+class SettingsRepository(
+    context: Context,
+    private val dataStore: DataStore<Preferences> = context.settingsDataStore
+) : AppSettings {
     private val reminderEnabledKey = booleanPreferencesKey("daily_reminder_enabled")
     private val pinHashKey = stringPreferencesKey("pin_hash")
     private val pinSaltKey = stringPreferencesKey("pin_salt")
     private val fingerprintEnabledKey = booleanPreferencesKey("fingerprint_enabled")
     private val darkModeOverrideKey = booleanPreferencesKey("dark_mode_override")
 
-    override val reminderEnabled: Flow<Boolean> = context.settingsDataStore.data.map { prefs ->
+    override val reminderEnabled: Flow<Boolean> = dataStore.data.map { prefs ->
         prefs[reminderEnabledKey] ?: false
     }
 
-    override val securitySettings: Flow<SecuritySettings> = context.settingsDataStore.data.map { prefs ->
+    override val securitySettings: Flow<SecuritySettings> = dataStore.data.map { prefs ->
         val hasPin = !prefs[pinHashKey].isNullOrEmpty() && !prefs[pinSaltKey].isNullOrEmpty()
         val fp = prefs[fingerprintEnabledKey] ?: false
         SecuritySettings(pinEnabled = hasPin, fingerprintEnabled = fp)
     }
 
-    override val darkModeOverride: Flow<Boolean?> = context.settingsDataStore.data.map { prefs ->
+    override val darkModeOverride: Flow<Boolean?> = dataStore.data.map { prefs ->
         prefs[darkModeOverrideKey]
     }
 
     override suspend fun setReminderEnabled(enabled: Boolean) {
-        context.settingsDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[reminderEnabledKey] = enabled
         }
     }
@@ -64,34 +71,34 @@ class SettingsRepository(private val context: Context) : AppSettings {
         require(pin.length == 4 && pin.all { it.isDigit() }) { "PIN must be 4 digits" }
         val salt = PinHelper.generateSalt()
         val hash = PinHelper.hashPin(pin, salt)
-        context.settingsDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[pinSaltKey] = salt
             prefs[pinHashKey] = hash
         }
     }
 
     override suspend fun clearPin() {
-        context.settingsDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs.remove(pinSaltKey)
             prefs.remove(pinHashKey)
         }
     }
 
     override suspend fun verifyPin(pin: String): Boolean {
-        val prefs = context.settingsDataStore.data.first()
+        val prefs = dataStore.data.first()
         val salt = prefs[pinSaltKey].orEmpty()
         val hash = prefs[pinHashKey].orEmpty()
         return PinHelper.verifyPin(pin, salt, hash)
     }
 
     override suspend fun setFingerprintEnabled(enabled: Boolean) {
-        context.settingsDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[fingerprintEnabledKey] = enabled
         }
     }
 
     override suspend fun setDarkModeOverride(dark: Boolean) {
-        context.settingsDataStore.edit { prefs ->
+        dataStore.edit { prefs ->
             prefs[darkModeOverrideKey] = dark
         }
     }

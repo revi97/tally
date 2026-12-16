@@ -1,5 +1,6 @@
 package com.rev.onenumber.ui.history
 
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -54,6 +55,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,8 +64,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -108,7 +108,11 @@ fun HistoryScreen(
         HistoryGrouping.groupByDay(spends, today, zoneId)
     }
     var editingSpend by remember { mutableStateOf<SpendEntity?>(null) }
-    var showGraph by remember { mutableStateOf(false) }
+    var showGraph by rememberSaveable { mutableStateOf(false) }
+
+    BackHandler(enabled = showGraph) {
+        showGraph = false
+    }
 
     val exportCsvLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/csv")
@@ -174,9 +178,7 @@ fun HistoryScreen(
                             onSuppressNextLock()
                             exportCsvLauncher.launch(CsvShareHelper.defaultFilename())
                         },
-                        modifier = Modifier
-                            .size(44.dp)
-                            .semantics { contentDescription = "Export to CSV" }
+                        modifier = Modifier.size(44.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.FileDownload,
@@ -187,11 +189,7 @@ fun HistoryScreen(
 
                     IconButton(
                         onClick = { showGraph = !showGraph },
-                        modifier = Modifier
-                            .size(44.dp)
-                            .semantics {
-                                contentDescription = if (showGraph) "Show list" else "Show spend graph"
-                            }
+                        modifier = Modifier.size(44.dp)
                     ) {
                         Icon(
                             imageVector = if (showGraph) Icons.AutoMirrored.Outlined.FormatListBulleted else Icons.Outlined.BarChart,
@@ -206,9 +204,7 @@ fun HistoryScreen(
 
                     IconButton(
                         onClick = onSettingsClick,
-                        modifier = Modifier
-                            .size(44.dp)
-                            .semantics { contentDescription = "Settings" }
+                        modifier = Modifier.size(44.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Settings,

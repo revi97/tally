@@ -1,9 +1,12 @@
 package com.rev.onenumber.ui
 
+import androidx.compose.runtime.mutableStateListOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.rev.onenumber.Screen
 import com.rev.onenumber.data.AppSettings
+import com.rev.onenumber.data.DarkModeState
 import com.rev.onenumber.data.PaymentType
 import com.rev.onenumber.data.SecuritySettings
 import com.rev.onenumber.data.SpendCategory
@@ -14,6 +17,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -51,21 +56,74 @@ class OneNumberViewModel(
             initialValue = false
         )
 
-    val securitySettings: StateFlow<SecuritySettings> = settingsRepository
+    val securitySettings: StateFlow<SecuritySettings?> = settingsRepository
         .securitySettings
         .stateIn(
             scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = SecuritySettings()
-        )
-
-    val darkModeOverride: StateFlow<Boolean?> = settingsRepository
-        .darkModeOverride
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
+            started = SharingStarted.Eagerly,
             initialValue = null
         )
+
+    val darkModeState: StateFlow<DarkModeState?> = settingsRepository
+        .darkModeOverride
+        .map { DarkModeState(overrideDark = it) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = null
+        )
+
+    private val _isUnlocked = MutableStateFlow(false)
+    val isUnlocked: StateFlow<Boolean> = _isUnlocked.asStateFlow()
+
+    private val _initialLockChecked = MutableStateFlow(false)
+    val initialLockChecked: StateFlow<Boolean> = _initialLockChecked.asStateFlow()
+
+    val backStack = mutableStateListOf(Screen.HOME)
+
+    init {
+        viewModelScope.launch {
+            val initialSecurity = settingsRepository.securitySettings.first()
+            _isUnlocked.value = !initialSecurity.isLockEnabled
+            _initialLockChecked.value = true
+        }
+    }
+
+    fun navigateTo(target: Screen) {
+        if (backStack.lastOrNull() != target) {
+            backStack.add(target)
+        }
+    }
+
+    fun navigateBack() {
+        if (backStack.size > 1) {
+            backStack.removeAt(backStack.lastIndex)
+        }
+    }
+
+    fun resetToHome() {
+        backStack.clear()
+        backStack.add(Screen.HOME)
+    }
+
+    fun applyStartScreen(startScreen: Screen?) {
+        if (startScreen == null) return
+        if (startScreen == Screen.HOME) {
+            resetToHome()
+        } else if (backStack.lastOrNull() != startScreen) {
+            backStack.add(startScreen)
+        }
+    }
+
+    fun unlock() {
+        _isUnlocked.value = true
+    }
+
+    fun lockIfEnabled() {
+        if (securitySettings.value?.isLockEnabled == true) {
+            _isUnlocked.value = false
+        }
+    }
 
     fun refreshDate() {
         val today = todayProvider()

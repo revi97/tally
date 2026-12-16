@@ -1,0 +1,123 @@
+package com.rev.onenumber.data
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.room.Room
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
+import androidx.test.core.app.ApplicationProvider
+import com.rev.onenumber.util.CsvShareHelper
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class RoomAndSettingsIntegrationTest {
+
+    @Test
+    fun roomInsertUpdateDeleteAndTotalsPersistInSqlite() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, SpendDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val repo = SpendRepository(db.spendDao())
+            repo.addMoney(100_000L, PaymentType.UPI)
+            val spendId = repo.addSpend(12_000L, SpendCategory.FOOD, PaymentType.UPI)
+
+            val totals = repo.getTotalsOnce()
+            assertEquals(12_000L, totals.monthPaise)
+            assertEquals(12_000L, totals.todayPaise)
+            assertEquals(100_000L, totals.addedTotalPaise)
+            assertEquals(88_000L, totals.balancePaise)
+
+            val all = repo.getAllSpendsOnce()
+            assertEquals(2, all.size)
+
+            repo.deleteSpend(spendId)
+            assertEquals(100_000L, repo.getTotalsOnce().balancePaise)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun migrationFromV1ToV2PreservesExistingRowsAsSpend() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbName = "migration_test_${System.nanoTime()}.db"
+        val config = SupportSQLiteOpenHelper.Configuration.builder(context)
+            .name(dbName)
+            .callback(object : SupportSQLiteOpenHelper.Callback(1) {
+                override fun onCreate(db: SupportSQLiteDatabase) {
+                    db.execSQL(
+                        "CREATE TABLE IF NOT EXISTS `spends` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `amountPaise` INTEGER NOT NULL, `category` TEXT NOT NULL, `paymentType` TEXT NOT NULL, `timestampMillis` INTEGER NOT NULL)"
+                    )
+                    db.execSQL(
+                        "INSERT INTO spends (id, amountPaise, category, paymentType, timestampMillis) VALUES (1, 15000, 'FOOD', 'UPI', 1700000000000)"
+                    )
+                }
+
+                override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+            })
+            .build()
+
+        val helper = FrameworkSQLiteOpenHelperFactory().create(config)
+        val rawDb = helper.writableDatabase
+        rawDb.close()
+
+        val migrated = Room.databaseBuilder(context, SpendDatabase::class.java, dbName)
+            .addMigrations(SpendDatabase.MIGRATION_1_2)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val rows = runBlocking { migrated.spendDao().getAllNewestFirst() }
+            assertEquals(1, rows.size)
+            assertEquals(15_000L, rows[0].amountPaise)
+            assertEquals(EntryType.SPEND, rows[0].entryType)
+        } finally {
+            migrated.close()
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
+    fun settingsDataStoreAndCsvShareHelperWork() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val testDataStore = PreferenceDataStoreFactory.create(
+            produceFile = { File(context.cacheDir, "settings_${System.nanoTime()}.preferences_pb") }
+        )
+        val settings = SettingsRepository(context, testDataStore)
+
+        settings.setDarkModeOverride(true)
+        assertEquals(true, settings.darkModeOverride.first())
+
+        settings.setPin("4321")
+        assertTrue(settings.securitySettings.first().pinEnabled)
+        assertTrue(settings.verifyPin("4321"))
+        assertFalse(settings.verifyPin("1111"))
+        settings.clearPin()
+        assertFalse(settings.securitySettings.first().pinEnabled)
+
+        val entries = listOf(
+            SpendEntity(1L, 12_000L, SpendCategory.FOOD, PaymentType.UPI, System.currentTimeMillis(), EntryType.SPEND)
+        )
+        val targetFile = File(context.cacheDir, "test_export.csv")
+        val wrote = CsvShareHelper.writeCsvToUri(context, Uri.fromFile(targetFile), entries)
+        assertTrue(wrote)
+        assertTrue(targetFile.readText().contains("1,spend,"))
+
+        val shareChooser = CsvShareHelper.buildShareIntent(context, entries)
+        assertEquals(Intent.ACTION_CHOOSER, shareChooser.action)
+    }
+}

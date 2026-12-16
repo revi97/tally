@@ -17,12 +17,11 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.fragment.app.FragmentActivity
@@ -38,7 +37,6 @@ import com.rev.onenumber.util.BiometricHelper
 import com.rev.onenumber.util.CurrencyFormatter
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 enum class Screen {
@@ -61,22 +59,23 @@ class MainActivity : FragmentActivity() {
     }
 
     private var pendingStartScreen by mutableStateOf<Screen?>(null)
-    private var appStateLoaded by mutableStateOf(false)
-    private var initialDarkModeOverride by mutableStateOf<Boolean?>(null)
-    private var isUnlocked by mutableStateOf(true)
     private var suppressNextBackgroundLock = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        pendingStartScreen = parseStartScreen(intent)
+        if (savedInstanceState == null) {
+            pendingStartScreen = parseStartScreen(intent)
+        }
 
         setContent {
-            val darkModeOverride by viewModel.darkModeOverride.collectAsStateWithLifecycle()
-            val effectiveDarkOverride = if (appStateLoaded) darkModeOverride else initialDarkModeOverride
-            val isDarkTheme = effectiveDarkOverride ?: isSystemInDarkTheme()
+            val darkModeState by viewModel.darkModeState.collectAsStateWithLifecycle()
+            val securitySettings by viewModel.securitySettings.collectAsStateWithLifecycle()
+            val initialLockChecked by viewModel.initialLockChecked.collectAsStateWithLifecycle()
+            val isUnlocked by viewModel.isUnlocked.collectAsStateWithLifecycle()
+            val isDarkTheme = darkModeState?.overrideDark ?: isSystemInDarkTheme()
 
-            SideEffect {
+            LaunchedEffect(isDarkTheme) {
                 val barStyle = if (isDarkTheme) {
                     SystemBarStyle.dark(Color.TRANSPARENT)
                 } else {
@@ -90,71 +89,36 @@ class MainActivity : FragmentActivity() {
                 val allSpends by viewModel.allSpends.collectAsStateWithLifecycle()
                 val currentDate by viewModel.currentDate.collectAsStateWithLifecycle()
                 val reminderEnabled by viewModel.reminderEnabled.collectAsStateWithLifecycle()
-                val securitySettings by viewModel.securitySettings.collectAsStateWithLifecycle()
                 val snackbarHostState = remember { SnackbarHostState() }
                 val scope = rememberCoroutineScope()
-
-                val backStack = remember {
-                    mutableStateListOf<Screen>().apply {
-                        add(Screen.HOME)
-                        val start = pendingStartScreen
-                        if (start != null && start != Screen.HOME) {
-                            add(start)
-                        }
-                    }
-                }
+                val saveableStateHolder = rememberSaveableStateHolder()
                 var undoDismissJob by remember { mutableStateOf<Job?>(null) }
-
-                LaunchedEffect(Unit) {
-                    val settings = (application as OneNumberApp).settingsRepository
-                    val initialSecurity = settings.securitySettings.first()
-                    initialDarkModeOverride = settings.darkModeOverride.first()
-                    if (initialSecurity.isLockEnabled) {
-                        isUnlocked = false
-                    }
-                    appStateLoaded = true
-                }
 
                 LaunchedEffect(pendingStartScreen) {
                     val requested = pendingStartScreen
                     if (requested != null) {
-                        if (backStack.lastOrNull() != requested) {
-                            if (requested == Screen.HOME) {
-                                backStack.clear()
-                                backStack.add(Screen.HOME)
-                            } else {
-                                backStack.add(requested)
-                            }
-                        }
+                        viewModel.applyStartScreen(requested)
                         pendingStartScreen = null
                     }
                 }
 
-                val currentScreen = backStack.lastOrNull() ?: Screen.HOME
-                val navigateTo: (Screen) -> Unit = { target ->
-                    if (backStack.lastOrNull() != target) {
-                        backStack.add(target)
-                    }
-                }
-                val navigateBack: () -> Unit = {
-                    if (backStack.size > 1) {
-                        backStack.removeAt(backStack.lastIndex)
-                    }
+                val currentScreen = viewModel.backStack.lastOrNull() ?: Screen.HOME
+                val ready = initialLockChecked && securitySettings != null && darkModeState != null
+
+                BackHandler(enabled = ready && isUnlocked && viewModel.backStack.size > 1) {
+                    viewModel.navigateBack()
                 }
 
-                BackHandler(enabled = isUnlocked && backStack.size > 1) {
-                    navigateBack()
-                }
-
-                if (!appStateLoaded) {
+                val currentSecurity = securitySettings
+                if (!ready || currentSecurity == null) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(MaterialTheme.colorScheme.background)
                     )
-                } else if (!isUnlocked && securitySettings.isLockEnabled) {
+                } else if (!isUnlocked && currentSecurity.isLockEnabled) {
                     LockScreen(
-                        securitySettings = securitySettings,
+                        securitySettings = currentSecurity,
                         onVerifyPin = viewModel::verifyPin,
                         onRequestFingerprint = {
                             suppressNextBackgroundLock = true
@@ -162,17 +126,17 @@ class MainActivity : FragmentActivity() {
                                 activity = this@MainActivity,
                                 title = "Unlock One Number",
                                 subtitle = "Use your fingerprint",
-                                negativeButtonText = if (securitySettings.pinEnabled) "Use PIN" else "Cancel",
+                                negativeButtonText = if (currentSecurity.pinEnabled) "Use PIN" else "Cancel",
                                 onSuccess = {
                                     suppressNextBackgroundLock = false
-                                    isUnlocked = true
+                                    viewModel.unlock()
                                 },
                                 onCancelOrError = {
                                     suppressNextBackgroundLock = false
                                 }
                             )
                         },
-                        onUnlocked = { isUnlocked = true }
+                        onUnlocked = { viewModel.unlock() }
                     )
                 } else {
                     when (currentScreen) {
@@ -182,18 +146,18 @@ class MainActivity : FragmentActivity() {
                                 isDarkTheme = isDarkTheme,
                                 snackbarHostState = snackbarHostState,
                                 onToggleDarkMode = { viewModel.setDarkMode(!isDarkTheme) },
-                                onAddSpendClick = { navigateTo(Screen.ADD_SPEND) },
-                                onAddMoneyClick = { navigateTo(Screen.ADD_MONEY) },
-                                onHistoryClick = { navigateTo(Screen.HISTORY) },
-                                onSettingsClick = { navigateTo(Screen.SETTINGS) }
+                                onAddSpendClick = { viewModel.navigateTo(Screen.ADD_SPEND) },
+                                onAddMoneyClick = { viewModel.navigateTo(Screen.ADD_MONEY) },
+                                onHistoryClick = { viewModel.navigateTo(Screen.HISTORY) },
+                                onSettingsClick = { viewModel.navigateTo(Screen.SETTINGS) }
                             )
                         }
 
                         Screen.ADD_SPEND -> {
                             AddSpendScreen(
                                 isAddMoney = false,
-                                onBack = navigateBack,
-                                onSettingsClick = { navigateTo(Screen.SETTINGS) },
+                                onBack = { viewModel.navigateBack() },
+                                onSettingsClick = { viewModel.navigateTo(Screen.SETTINGS) },
                                 onSaveSpend = { amountPaise, paymentType, category ->
                                     scope.launch {
                                         val savedId = viewModel.addSpend(
@@ -201,8 +165,7 @@ class MainActivity : FragmentActivity() {
                                             category = category,
                                             paymentType = paymentType
                                         )
-                                        backStack.clear()
-                                        backStack.add(Screen.HOME)
+                                        viewModel.resetToHome()
 
                                         undoDismissJob?.cancel()
                                         snackbarHostState.currentSnackbarData?.dismiss()
@@ -229,8 +192,8 @@ class MainActivity : FragmentActivity() {
                         Screen.ADD_MONEY -> {
                             AddSpendScreen(
                                 isAddMoney = true,
-                                onBack = navigateBack,
-                                onSettingsClick = { navigateTo(Screen.SETTINGS) },
+                                onBack = { viewModel.navigateBack() },
+                                onSettingsClick = { viewModel.navigateTo(Screen.SETTINGS) },
                                 onSaveSpend = { _, _, _ -> },
                                 onSaveMoney = { amountPaise, paymentType ->
                                     scope.launch {
@@ -238,8 +201,7 @@ class MainActivity : FragmentActivity() {
                                             amountPaise = amountPaise,
                                             paymentType = paymentType
                                         )
-                                        backStack.clear()
-                                        backStack.add(Screen.HOME)
+                                        viewModel.resetToHome()
 
                                         undoDismissJob?.cancel()
                                         snackbarHostState.currentSnackbarData?.dismiss()
@@ -264,22 +226,24 @@ class MainActivity : FragmentActivity() {
                         }
 
                         Screen.HISTORY -> {
-                            HistoryScreen(
-                                spends = allSpends,
-                                today = currentDate,
-                                onBack = navigateBack,
-                                onSettingsClick = { navigateTo(Screen.SETTINGS) },
-                                onSuppressNextLock = { suppressNextBackgroundLock = true },
-                                onUpdateSpend = viewModel::updateSpend,
-                                onDeleteSpend = viewModel::deleteSpend
-                            )
+                            saveableStateHolder.SaveableStateProvider(Screen.HISTORY) {
+                                HistoryScreen(
+                                    spends = allSpends,
+                                    today = currentDate,
+                                    onBack = { viewModel.navigateBack() },
+                                    onSettingsClick = { viewModel.navigateTo(Screen.SETTINGS) },
+                                    onSuppressNextLock = { suppressNextBackgroundLock = true },
+                                    onUpdateSpend = viewModel::updateSpend,
+                                    onDeleteSpend = viewModel::deleteSpend
+                                )
+                            }
                         }
 
                         Screen.SETTINGS -> {
                             SettingsScreen(
                                 reminderEnabled = reminderEnabled,
-                                securitySettings = securitySettings,
-                                onBack = navigateBack,
+                                securitySettings = currentSecurity,
+                                onBack = { viewModel.navigateBack() },
                                 onSetReminderEnabled = viewModel::setReminderEnabled,
                                 onSetPin = viewModel::setPin,
                                 onClearPin = viewModel::clearPin,
@@ -309,10 +273,8 @@ class MainActivity : FragmentActivity() {
 
     override fun onStop() {
         super.onStop()
-        if (!isChangingConfigurations && !suppressNextBackgroundLock && appStateLoaded) {
-            if (viewModel.securitySettings.value.isLockEnabled) {
-                isUnlocked = false
-            }
+        if (!isChangingConfigurations && !suppressNextBackgroundLock) {
+            viewModel.lockIfEnabled()
         }
     }
 
