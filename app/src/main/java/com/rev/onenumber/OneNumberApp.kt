@@ -4,11 +4,15 @@ import android.app.Application
 import com.rev.onenumber.data.SettingsRepository
 import com.rev.onenumber.data.SpendDatabase
 import com.rev.onenumber.data.SpendRepository
+import com.rev.onenumber.widget.SpendWidgetUpdater
 
 class OneNumberApp : Application() {
     val database: SpendDatabase by lazy { SpendDatabase.getInstance(this) }
     val spendRepository: SpendRepository by lazy {
-        SpendRepository(database.spendDao())
+        SpendRepository(
+            spendDao = database.spendDao(),
+            onDataChanged = { SpendWidgetUpdater.refreshAllAsync(this) }
+        )
     }
     val settingsRepository: SettingsRepository by lazy {
         SettingsRepository(this)

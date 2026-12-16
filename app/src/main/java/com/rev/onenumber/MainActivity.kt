@@ -21,6 +21,7 @@ import com.rev.onenumber.ui.OneNumberViewModel
 import com.rev.onenumber.ui.add.AddSpendScreen
 import com.rev.onenumber.ui.history.HistoryScreen
 import com.rev.onenumber.ui.home.HomeScreen
+import com.rev.onenumber.ui.settings.SettingsScreen
 import com.rev.onenumber.ui.theme.OneNumberTheme
 import com.rev.onenumber.util.CurrencyFormatter
 import kotlinx.coroutines.Job
@@ -57,6 +58,7 @@ class MainActivity : ComponentActivity() {
                 val totals by viewModel.totals.collectAsStateWithLifecycle()
                 val allSpends by viewModel.allSpends.collectAsStateWithLifecycle()
                 val currentDate by viewModel.currentDate.collectAsStateWithLifecycle()
+                val reminderEnabled by viewModel.reminderEnabled.collectAsStateWithLifecycle()
                 val snackbarHostState = remember { SnackbarHostState() }
                 val scope = rememberCoroutineScope()
                 var currentScreen by remember { mutableStateOf(pendingStartScreen ?: Screen.HOME) }
@@ -130,12 +132,11 @@ class MainActivity : ComponentActivity() {
                     }
 
                     Screen.SETTINGS -> {
-                        HomeScreen(
-                            totals = totals,
-                            snackbarHostState = snackbarHostState,
-                            onAddSpendClick = { currentScreen = Screen.ADD_SPEND },
-                            onHistoryClick = { currentScreen = Screen.HISTORY },
-                            onSettingsClick = { currentScreen = Screen.SETTINGS }
+                        SettingsScreen(
+                            reminderEnabled = reminderEnabled,
+                            onBack = { currentScreen = Screen.HOME },
+                            onSetReminderEnabled = viewModel::setReminderEnabled,
+                            onLoadSpendsForExport = viewModel::getAllSpendsForExport
                         )
                     }
                 }
