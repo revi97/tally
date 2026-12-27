@@ -73,6 +73,7 @@ import com.rev.onenumber.data.AppCurrency
 import com.rev.onenumber.data.ReminderTime
 import com.rev.onenumber.data.SecuritySettings
 import com.rev.onenumber.data.SpendEntity
+import com.rev.onenumber.data.SpendRepository
 import com.rev.onenumber.reminder.ReminderScheduler
 import com.rev.onenumber.reminder.ReminderWorker
 import com.rev.onenumber.ui.components.CurrencyPickerSheet
@@ -81,10 +82,13 @@ import com.rev.onenumber.ui.lock.PinKeypad
 import com.rev.onenumber.ui.theme.OneNumberTheme
 import com.rev.onenumber.util.BiometricHelper
 import com.rev.onenumber.util.BiometricStatus
+import com.rev.onenumber.util.CsvImporter
 import com.rev.onenumber.util.CsvShareHelper
 import com.rev.onenumber.util.CurrencyConverter
 import com.rev.onenumber.util.FxRatesSnapshot
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private enum class PinFlowMode {
     CREATE,
@@ -140,7 +144,8 @@ fun SettingsScreen(
     onVerifyPin: suspend (String) -> Boolean,
     onSetFingerprintEnabled: (Boolean) -> Unit,
     onSuppressNextLock: () -> Unit,
-    onLoadSpendsForExport: suspend () -> List<SpendEntity>
+    onLoadSpendsForExport: suspend () -> List<SpendEntity>,
+    onImportCsv: suspend (List<SpendEntity>) -> SpendRepository.CsvImportSummary = { SpendRepository.CsvImportSummary(0, 0) }
 ) {
     val context = LocalContext.current
     val activity = context as? FragmentActivity
@@ -274,6 +279,48 @@ fun SettingsScreen(
             pendingEnableReminderFromSettings = enableReminderOnGrant
             channelOnlyBlockedInDialog = ReminderWorker.isChannelBlocked(context)
             showNotificationSettingsDialog = true
+        }
+    }
+
+    val importCsvLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val rawCsv = CsvShareHelper.readTextFromUri(context, uri)
+            if (rawCsv == null) {
+                snackbarHostState.showSnackbar("Could not read CSV file")
+                return@launch
+            }
+            val parsed = withContext(Dispatchers.Default) {
+                CsvImporter.parseCsv(rawCsv, defaultLocalCurrency = localCurrency)
+            }
+            if (parsed.entries.isEmpty()) {
+                val msg = if (parsed.skippedInvalidRows > 0) {
+                    "No valid entries found in CSV"
+                } else {
+                    "CSV file has no entries"
+                }
+                snackbarHostState.showSnackbar(msg)
+                return@launch
+            }
+            val summary = onImportCsv(parsed.entries)
+            val message = when {
+                summary.importedCount > 0 -> {
+                    val noun = if (summary.importedCount == 1) "entry" else "entries"
+                    buildString {
+                        append("Imported ${summary.importedCount} $noun")
+                        if (summary.duplicateCount > 0) append(" · ${summary.duplicateCount} duplicates skipped")
+                        if (parsed.skippedInvalidRows > 0) append(" · ${parsed.skippedInvalidRows} invalid skipped")
+                    }
+                }
+                summary.duplicateCount > 0 -> {
+                    val noun = if (summary.duplicateCount == 1) "entry" else "entries"
+                    "All ${summary.duplicateCount} $noun already in history"
+                }
+                else -> "No entries imported"
+            }
+            snackbarHostState.showSnackbar(message)
         }
     }
 
@@ -556,6 +603,42 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = "Send CSV via another app",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 24.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+            )
+
+            // Import from CSV
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        onSuppressNextLock()
+                        importCsvLauncher.launch(
+                            arrayOf(
+                                "text/csv",
+                                "text/comma-separated-values",
+                                "application/csv",
+                                "text/plain",
+                                "application/octet-stream"
+                            )
+                        )
+                    }
+                    .padding(horizontal = 24.dp, vertical = 20.dp)
+            ) {
+                Text(
+                    text = "Import CSV",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Restore entries from a Tally or Excel CSV",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

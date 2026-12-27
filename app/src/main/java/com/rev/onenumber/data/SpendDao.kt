@@ -50,6 +50,9 @@ interface SpendDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(spend: SpendEntity): Long
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(spends: List<SpendEntity>): List<Long>
+
     @Update
     suspend fun update(spend: SpendEntity)
 

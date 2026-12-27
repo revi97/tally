@@ -316,6 +316,9 @@ class OneNumberViewModelTest {
             return id
         }
 
+        override suspend fun insertAll(spends: List<SpendEntity>): List<Long> =
+            spends.map { insert(it) }
+
         override suspend fun update(spend: SpendEntity) {
             items.value = items.value.map { if (it.id == spend.id) spend else it }
         }

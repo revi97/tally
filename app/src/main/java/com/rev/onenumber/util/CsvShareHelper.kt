@@ -142,6 +142,28 @@ object CsvShareHelper {
         }
     }
 
+    suspend fun readTextFromUri(
+        context: Context,
+        uri: Uri,
+        maxBytes: Int = 20 * 1024 * 1024
+    ): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                val buffer = ByteArray(8_192)
+                val out = java.io.ByteArrayOutputStream()
+                var total = 0
+                while (true) {
+                    val read = stream.read(buffer)
+                    if (read <= 0) break
+                    total += read
+                    if (total > maxBytes) error("CSV file exceeds size limit")
+                    out.write(buffer, 0, read)
+                }
+                out.toString(Charsets.UTF_8.name())
+            }
+        }.getOrNull()
+    }
+
     suspend fun writeCsvToUri(
         context: Context,
         uri: Uri,

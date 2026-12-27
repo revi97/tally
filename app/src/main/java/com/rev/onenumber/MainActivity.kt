@@ -351,7 +351,8 @@ class MainActivity : FragmentActivity() {
                                 onVerifyPin = viewModel::verifyPin,
                                 onSetFingerprintEnabled = viewModel::setFingerprintEnabled,
                                 onSuppressNextLock = { suppressNextBackgroundLock = true },
-                                onLoadSpendsForExport = viewModel::getAllSpendsForExport
+                                onLoadSpendsForExport = viewModel::getAllSpendsForExport,
+                                onImportCsv = viewModel::importCsvEntries
                             )
                         }
                     }

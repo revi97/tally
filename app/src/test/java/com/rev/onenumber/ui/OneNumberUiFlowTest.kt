@@ -175,6 +175,7 @@ class OneNumberUiFlowTest {
             composeRule.onNodeWithText("Reminder alerts").performScrollTo().assertIsDisplayed()
             composeRule.onNodeWithText("Export to CSV").performScrollTo().assertIsDisplayed()
             composeRule.onNodeWithText("Share CSV").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithText("Import CSV").performScrollTo().assertIsDisplayed()
             composeRule.onNodeWithText("Adding currency").performScrollTo().assertIsDisplayed()
             composeRule.onNodeWithText("Local currency (Home)").performScrollTo().assertIsDisplayed()
             composeRule.onNodeWithText("PIN lock").performScrollTo().assertIsDisplayed()

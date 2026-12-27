@@ -328,6 +328,10 @@ class OneNumberViewModel(
         return spendRepository.getAllSpendsOnce()
     }
 
+    suspend fun importCsvEntries(entries: List<SpendEntity>): SpendRepository.CsvImportSummary {
+        return spendRepository.importSpends(entries)
+    }
+
     companion object {
         private const val OPEN_RATE_DEBOUNCE_MS = 5 * 60_000L
     }
