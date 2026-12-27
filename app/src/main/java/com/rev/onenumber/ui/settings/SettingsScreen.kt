@@ -2,17 +2,20 @@ package com.rev.onenumber.ui.settings
 
 import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,14 +23,19 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -36,10 +44,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchColors
 import androidx.compose.material3.SwitchDefaults
@@ -59,12 +68,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
-import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -333,12 +345,11 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
@@ -359,546 +370,530 @@ fun SettingsScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Daily reminder
-            val effectiveReminderChecked = reminderEnabled && notificationsAllowed
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .toggleable(
-                        value = effectiveReminderChecked,
-                        role = Role.Switch,
-                        onValueChange = { wantEnabled ->
-                            if (wantEnabled) {
-                                requestNotificationPermission(enableReminderOnGrant = true)
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+            ) {
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // 1. Reminders Card
+                val effectiveReminderChecked = reminderEnabled && notificationsAllowed
+                SettingsCard {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 18.dp, end = 14.dp, top = 14.dp, bottom = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Reminders",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Surface(
+                            onClick = {
+                                if (notificationsAllowed) {
+                                    openAppNotificationSettings()
+                                } else {
+                                    requestNotificationPermission(enableReminderOnGrant = false)
+                                }
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (notificationsAllowed) {
+                                OneNumberTheme.colors.credit.copy(alpha = 0.12f)
                             } else {
-                                pendingEnableReminderFromSettings = false
-                                onSetReminderEnabled(false)
-                                ReminderScheduler.cancel(context)
+                                OneNumberTheme.colors.debit.copy(alpha = 0.12f)
+                            },
+                            modifier = Modifier.semantics { contentDescription = "Reminder alerts" }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Notifications,
+                                    contentDescription = null,
+                                    tint = if (notificationsAllowed) OneNumberTheme.colors.credit else OneNumberTheme.colors.debit,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = if (notificationsAllowed) "Allowed" else "Blocked · Allow",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (notificationsAllowed) OneNumberTheme.colors.credit else OneNumberTheme.colors.debit
+                                )
                             }
                         }
-                    )
-                    .padding(horizontal = 24.dp, vertical = 18.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
-                    Text(
-                        text = "Daily check-in at ${reminderTime.formatLabel()}",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = if (reminderEnabled && !notificationsAllowed) {
-                            "Notifications blocked · Tap to allow"
-                        } else {
-                            "“Take a second to log today’s spends”"
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (reminderEnabled && !notificationsAllowed) {
-                            OneNumberTheme.colors.debit
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .toggleable(
+                                value = effectiveReminderChecked,
+                                role = Role.Switch,
+                                onValueChange = { wantEnabled ->
+                                    if (wantEnabled) {
+                                        requestNotificationPermission(enableReminderOnGrant = true)
+                                    } else {
+                                        pendingEnableReminderFromSettings = false
+                                        onSetReminderEnabled(false)
+                                        ReminderScheduler.cancel(context)
+                                    }
+                                }
+                            )
+                            .padding(horizontal = 18.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = "Daily check-in at ${reminderTime.formatLabel()}",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                            if (reminderEnabled && !notificationsAllowed) {
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "Notifications blocked · Tap to allow",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = OneNumberTheme.colors.debit
+                                )
+                            }
                         }
-                    )
-                }
 
-                Switch(
-                    checked = effectiveReminderChecked,
-                    onCheckedChange = null,
-                    colors = calmSwitchColors()
-                )
-            }
+                        Switch(
+                            checked = effectiveReminderChecked,
+                            onCheckedChange = null,
+                            colors = calmSwitchColors()
+                        )
+                    }
 
-            HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 24.dp),
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-            )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 18.dp, end = 18.dp, bottom = 16.dp, top = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            onClick = { showReminderTimePicker = true },
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.defaultMinSize(minHeight = 44.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Schedule,
+                                    contentDescription = "Change check-in time",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "Check-in time · ${reminderTime.formatLabel()}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { showReminderTimePicker = true }
-                    .padding(horizontal = 24.dp, vertical = 18.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
-                    Text(
-                        text = "Check-in time",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = reminderTime.formatLabel(),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Icon(
-                    imageVector = Icons.Outlined.Schedule,
-                    contentDescription = "Change check-in time",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            if (reminderEnabled) {
-                HorizontalDivider(
-                    modifier = Modifier.padding(horizontal = 24.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-                )
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            if (!ReminderWorker.areNotificationsEnabled(context)) {
-                                requestNotificationPermission(enableReminderOnGrant = false)
-                            } else {
-                                val posted = ReminderWorker.postReminderNotification(context)
-                                scope.launch {
-                                    snackbarHostState.showSnackbar(
-                                        if (posted) "Sample reminder sent" else "Could not post notification"
+                        if (effectiveReminderChecked) {
+                            Surface(
+                                onClick = {
+                                    val posted = ReminderWorker.postReminderNotification(context)
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar(
+                                            if (posted) "Sample reminder sent" else "Could not post notification"
+                                        )
+                                    }
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier.defaultMinSize(minHeight = 44.dp)
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                                ) {
+                                    Text(
+                                        text = "Test",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
                                 }
                             }
                         }
-                        .padding(horizontal = 24.dp, vertical = 16.dp)
-                ) {
-                    Text(
-                        text = "Send a sample reminder",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 24.dp),
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-            )
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        if (notificationsAllowed) {
-                            openAppNotificationSettings()
-                        } else {
-                            requestNotificationPermission(enableReminderOnGrant = false)
-                        }
                     }
-                    .padding(horizontal = 24.dp, vertical = 18.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
-                    Text(
-                        text = "Reminder alerts",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = if (notificationsAllowed) "Allowed" else "Blocked · Tap to allow notifications",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (notificationsAllowed) {
-                            OneNumberTheme.colors.credit
-                        } else {
-                            OneNumberTheme.colors.debit
-                        }
-                    )
                 }
-                Icon(
-                    imageVector = Icons.Outlined.Notifications,
-                    contentDescription = "Reminder alerts",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
 
-            HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 24.dp),
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-            )
+                // 2. Currencies Card
+                SettingsCard {
+                    Text(
+                        text = "Currencies",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 4.dp)
+                    )
 
-            // Export to Excel / CSV
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        scope.launch {
-                            val spends = onLoadSpendsForExport()
-                            if (spends.isEmpty()) {
-                                snackbarHostState.showSnackbar("No entries to export")
-                                return@launch
-                            }
-                            val result = CsvShareHelper.exportCsvToDefaultFolder(
-                                context = context,
-                                entries = spends,
-                                currency = localCurrency
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { activeCurrencyPicker = CurrencyPickerTarget.LOCAL }
+                            .padding(horizontal = 18.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = "Local currency (Home)",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onBackground
                             )
-                            if (result != null) {
-                                val noun = if (result.entryCount == 1) "entry" else "entries"
-                                val action = snackbarHostState.showSnackbar(
-                                    message = "Saved ${result.entryCount} $noun to ${result.displayPath}",
-                                    actionLabel = "Share",
-                                    duration = SnackbarDuration.Long
-                                )
-                                if (action == SnackbarResult.ActionPerformed) {
-                                    onSuppressNextLock()
-                                    val shareIntent = CsvShareHelper.buildShareIntentForUri(
-                                        uri = result.uri,
-                                        filename = result.filename
+                            Text(
+                                text = "Spent this month & History",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            text = formatCurrencyBadge(localCurrency),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
+
+                    CardInnerDivider()
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { activeCurrencyPicker = CurrencyPickerTarget.ACTIVE }
+                            .padding(horizontal = 18.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = "Adding currency",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                            Text(
+                                text = "Add spend & Add money",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            text = formatCurrencyBadge(currency),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
+
+                    CardInnerDivider()
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = !isRefreshingRates) {
+                                scope.launch {
+                                    val ok = onRefreshRates()
+                                    snackbarHostState.showSnackbar(
+                                        if (ok) "Exchange rates updated" else "Offline — using cached rates"
                                     )
+                                }
+                            }
+                            .padding(horizontal = 18.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val rateLabel = if (isRefreshingRates) {
+                            "Updating live rates..."
+                        } else {
+                            val unitLine = if (currency != localCurrency) {
+                                CurrencyConverter.formatUnitRate(currency, localCurrency, fxRates)
+                            } else {
+                                null
+                            }
+                            val cacheLabel = if (fxRates.isLive) "Live cached" else "Offline baseline"
+                            if (unitLine != null) "$unitLine · $cacheLabel" else "$cacheLabel · Tap to refresh"
+                        }
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = "Exchange rates",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                            Text(
+                                text = rateLabel,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Outlined.Refresh,
+                            contentDescription = "Refresh exchange rates",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                // 3. CSV Data Backup Card (Export / Share / Import in one clean bar)
+                SettingsCard {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Data backup (CSV)",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "Documents/Tally",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CsvActionTile(
+                            label = "Export",
+                            icon = Icons.Outlined.FileDownload,
+                            onClick = {
+                                scope.launch {
+                                    val spends = onLoadSpendsForExport()
+                                    if (spends.isEmpty()) {
+                                        snackbarHostState.showSnackbar("No entries to export")
+                                        return@launch
+                                    }
+                                    val result = CsvShareHelper.exportCsvToDefaultFolder(
+                                        context = context,
+                                        entries = spends,
+                                        currency = localCurrency
+                                    )
+                                    if (result != null) {
+                                        val noun = if (result.entryCount == 1) "entry" else "entries"
+                                        val action = snackbarHostState.showSnackbar(
+                                            message = "Saved ${result.entryCount} $noun to ${result.displayPath}",
+                                            actionLabel = "Share",
+                                            duration = SnackbarDuration.Long
+                                        )
+                                        if (action == SnackbarResult.ActionPerformed) {
+                                            onSuppressNextLock()
+                                            val shareIntent = CsvShareHelper.buildShareIntentForUri(
+                                                uri = result.uri,
+                                                filename = result.filename
+                                            )
+                                            runCatching { context.startActivity(shareIntent) }
+                                                .onFailure { snackbarHostState.showSnackbar("No app available to share CSV") }
+                                        }
+                                    } else {
+                                        snackbarHostState.showSnackbar("Could not save CSV file")
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
+
+                        CsvActionTile(
+                            label = "Share",
+                            icon = Icons.Outlined.Share,
+                            onClick = {
+                                scope.launch {
+                                    val spends = onLoadSpendsForExport()
+                                    val shareIntent = CsvShareHelper.buildShareIntent(context, spends, localCurrency)
+                                    onSuppressNextLock()
                                     runCatching { context.startActivity(shareIntent) }
                                         .onFailure { snackbarHostState.showSnackbar("No app available to share CSV") }
                                 }
-                            } else {
-                                snackbarHostState.showSnackbar("Could not save CSV file")
-                            }
-                        }
-                    }
-                    .padding(horizontal = 24.dp, vertical = 20.dp)
-            ) {
-                Text(
-                    text = "Export to CSV",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Save to Documents/Tally folder (both currencies)",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+                            },
+                            modifier = Modifier.weight(1f)
+                        )
 
-            HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 24.dp),
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-            )
-
-            // Share CSV
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        scope.launch {
-                            val spends = onLoadSpendsForExport()
-                            val shareIntent = CsvShareHelper.buildShareIntent(context, spends, localCurrency)
-                            onSuppressNextLock()
-                            runCatching { context.startActivity(shareIntent) }
-                                .onFailure { snackbarHostState.showSnackbar("No app available to share CSV") }
-                        }
-                    }
-                    .padding(horizontal = 24.dp, vertical = 20.dp)
-            ) {
-                Text(
-                    text = "Share CSV",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Send CSV via another app",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 24.dp),
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-            )
-
-            // Import from CSV
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        onSuppressNextLock()
-                        importCsvLauncher.launch(
-                            arrayOf(
-                                "text/csv",
-                                "text/comma-separated-values",
-                                "application/csv",
-                                "text/plain",
-                                "application/octet-stream"
-                            )
+                        CsvActionTile(
+                            label = "Import",
+                            icon = Icons.Outlined.FileUpload,
+                            onClick = {
+                                onSuppressNextLock()
+                                importCsvLauncher.launch(
+                                    arrayOf(
+                                        "text/csv",
+                                        "text/comma-separated-values",
+                                        "application/csv",
+                                        "text/plain",
+                                        "application/octet-stream"
+                                    )
+                                )
+                            },
+                            modifier = Modifier.weight(1f)
                         )
                     }
-                    .padding(horizontal = 24.dp, vertical = 20.dp)
-            ) {
-                Text(
-                    text = "Import CSV",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Restore entries from a Tally or Excel CSV",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+                }
 
-            HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 24.dp),
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-            )
+                // 4. App Lock Card
+                SettingsCard {
+                    Text(
+                        text = "App lock",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 4.dp)
+                    )
 
-            // Adding currency (for Add spend / Add money)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { activeCurrencyPicker = CurrencyPickerTarget.ACTIVE }
-                    .padding(horizontal = 24.dp, vertical = 20.dp)
-            ) {
-                Text(
-                    text = "Adding currency",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Add spend & Add money · ${currency.symbol} ${currency.displayName} (${currency.code})",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .toggleable(
+                                value = securitySettings.pinEnabled,
+                                role = Role.Switch,
+                                onValueChange = { wantPin ->
+                                    pinDigits = ""
+                                    firstEntryPin = ""
+                                    if (wantPin) {
+                                        pinHint = "Choose a 4-digit PIN"
+                                        activePinFlow = PinFlowMode.CREATE
+                                    } else {
+                                        pinHint = "Enter current PIN to turn off"
+                                        activePinFlow = PinFlowMode.VERIFY_DISABLE
+                                    }
+                                }
+                            )
+                            .padding(horizontal = 18.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = "PIN lock",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                            Text(
+                                text = if (securitySettings.pinEnabled) "4-digit PIN is on" else "Require 4-digit PIN to open",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
 
-            HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 24.dp),
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-            )
+                        Switch(
+                            checked = securitySettings.pinEnabled,
+                            onCheckedChange = null,
+                            colors = calmSwitchColors()
+                        )
+                    }
 
-            // Local currency (Home, totals, and History)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { activeCurrencyPicker = CurrencyPickerTarget.LOCAL }
-                    .padding(horizontal = 24.dp, vertical = 20.dp)
-            ) {
-                Text(
-                    text = "Local currency (Home)",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Spent this month & History · ${localCurrency.symbol} ${localCurrency.displayName} (${localCurrency.code})",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 24.dp),
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-            )
-
-            // Exchange rates status + manual refresh
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(enabled = !isRefreshingRates) {
-                        scope.launch {
-                            val ok = onRefreshRates()
-                            snackbarHostState.showSnackbar(
-                                if (ok) "Exchange rates updated" else "Offline — using cached rates"
+                    if (securitySettings.pinEnabled) {
+                        CardInnerDivider()
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    pinDigits = ""
+                                    firstEntryPin = ""
+                                    pinHint = "Enter current PIN"
+                                    activePinFlow = PinFlowMode.VERIFY_FOR_CHANGE
+                                }
+                                .padding(horizontal = 18.dp, vertical = 14.dp)
+                        ) {
+                            Text(
+                                text = "Change PIN",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onBackground
                             )
                         }
                     }
-                    .padding(horizontal = 24.dp, vertical = 18.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
-                    Text(
-                        text = "Exchange rates",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    val rateLabel = if (isRefreshingRates) {
-                        "Updating live rates..."
-                    } else {
-                        val unitLine = if (currency != localCurrency) {
-                            CurrencyConverter.formatUnitRate(currency, localCurrency, fxRates)
-                        } else {
-                            null
-                        }
-                        val cacheLabel = if (fxRates.isLive) "Live cached" else "Offline baseline"
-                        if (unitLine != null) "$unitLine · $cacheLabel" else "$cacheLabel · Tap to refresh"
-                    }
-                    Text(
-                        text = rateLabel,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Icon(
-                    imageVector = Icons.Outlined.Refresh,
-                    contentDescription = "Refresh exchange rates",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
 
-            HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 24.dp),
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-            )
+                    CardInnerDivider()
 
-            // Security section
-            Text(
-                text = "App lock",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 22.dp, bottom = 4.dp)
-            )
-
-            // PIN Lock
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .toggleable(
-                        value = securitySettings.pinEnabled,
-                        role = Role.Switch,
-                        onValueChange = { wantPin ->
-                            pinDigits = ""
-                            firstEntryPin = ""
-                            if (wantPin) {
-                                pinHint = "Choose a 4-digit PIN"
-                                activePinFlow = PinFlowMode.CREATE
-                            } else {
-                                pinHint = "Enter current PIN to turn off"
-                                activePinFlow = PinFlowMode.VERIFY_DISABLE
-                            }
-                        }
-                    )
-                    .padding(horizontal = 24.dp, vertical = 16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
-                    Text(
-                        text = "PIN lock",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = if (securitySettings.pinEnabled) "4-digit PIN is on" else "Require 4-digit PIN to open",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                Switch(
-                    checked = securitySettings.pinEnabled,
-                    onCheckedChange = null,
-                    colors = calmSwitchColors()
-                )
-            }
-
-            if (securitySettings.pinEnabled) {
-                HorizontalDivider(
-                    modifier = Modifier.padding(horizontal = 24.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-                )
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            pinDigits = ""
-                            firstEntryPin = ""
-                            pinHint = "Enter current PIN"
-                            activePinFlow = PinFlowMode.VERIFY_FOR_CHANGE
-                        }
-                        .padding(horizontal = 24.dp, vertical = 18.dp)
-                ) {
-                    Text(
-                        text = "Change PIN",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                }
-            }
-
-            HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 24.dp),
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-            )
-
-            // Fingerprint unlock
-            val fpToggleEnabled = biometricStatus == BiometricStatus.READY || securitySettings.fingerprintEnabled
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .toggleable(
-                        value = securitySettings.fingerprintEnabled,
-                        enabled = fpToggleEnabled,
-                        role = Role.Switch,
-                        onValueChange = { wantFp ->
-                            if (!wantFp) {
-                                onSetFingerprintEnabled(false)
-                            } else if (activity != null && biometricStatus == BiometricStatus.READY) {
-                                onSuppressNextLock()
-                                BiometricHelper.showPrompt(
-                                    activity = activity,
-                                    title = "Enable fingerprint unlock",
-                                    subtitle = "Confirm your fingerprint",
-                                    negativeButtonText = "Cancel",
-                                    onSuccess = {
-                                        onSetFingerprintEnabled(true)
-                                    },
-                                    onCancelOrError = {
+                    val fpToggleEnabled = biometricStatus == BiometricStatus.READY || securitySettings.fingerprintEnabled
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .toggleable(
+                                value = securitySettings.fingerprintEnabled,
+                                enabled = fpToggleEnabled,
+                                role = Role.Switch,
+                                onValueChange = { wantFp ->
+                                    if (!wantFp) {
                                         onSetFingerprintEnabled(false)
+                                    } else if (activity != null && biometricStatus == BiometricStatus.READY) {
+                                        onSuppressNextLock()
+                                        BiometricHelper.showPrompt(
+                                            activity = activity,
+                                            title = "Enable fingerprint unlock",
+                                            subtitle = "Confirm your fingerprint",
+                                            negativeButtonText = "Cancel",
+                                            onSuccess = {
+                                                onSetFingerprintEnabled(true)
+                                            },
+                                            onCancelOrError = {
+                                                onSetFingerprintEnabled(false)
+                                            }
+                                        )
+                                    } else {
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar("Fingerprint is not set up on this phone")
+                                        }
                                     }
-                                )
-                            } else {
-                                scope.launch {
-                                    snackbarHostState.showSnackbar("Fingerprint is not set up on this phone")
                                 }
+                            )
+                            .padding(horizontal = 18.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = "Fingerprint unlock",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                            if (biometricStatus != BiometricStatus.READY) {
+                                Text(
+                                    text = when (biometricStatus) {
+                                        BiometricStatus.NOT_ENROLLED -> "Add a fingerprint in phone Settings first"
+                                        BiometricStatus.UNAVAILABLE -> "Not available on this device"
+                                        BiometricStatus.READY -> ""
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                         }
-                    )
-                    .padding(horizontal = 24.dp, vertical = 16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
-                    Text(
-                        text = "Fingerprint unlock",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = when (biometricStatus) {
-                            BiometricStatus.READY -> "Use fingerprint to open app"
-                            BiometricStatus.NOT_ENROLLED -> "Add a fingerprint in phone Settings first"
-                            BiometricStatus.UNAVAILABLE -> "Not available on this device"
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
 
-                Switch(
-                    checked = securitySettings.fingerprintEnabled,
-                    enabled = fpToggleEnabled,
-                    onCheckedChange = null,
-                    colors = calmSwitchColors()
-                )
+                        Switch(
+                            checked = securitySettings.fingerprintEnabled,
+                            enabled = fpToggleEnabled,
+                            onCheckedChange = null,
+                            colors = calmSwitchColors()
+                        )
+                    }
+                }
             }
 
-            HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 24.dp),
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-            )
             Text(
                 text = "Made by a person with ADHD",
                 style = MaterialTheme.typography.bodyMedium,
@@ -906,9 +901,9 @@ fun SettingsScreen(
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 24.dp, vertical = 24.dp)
+                    .padding(horizontal = 24.dp, vertical = 20.dp)
             )
+            }
         }
     }
 
@@ -1137,5 +1132,68 @@ fun SettingsScreen(
             },
             onDismiss = { activeCurrencyPicker = null }
         )
+    }
+}
+
+private fun formatCurrencyBadge(currency: AppCurrency): String =
+    if (currency.symbol.equals(currency.code, ignoreCase = true)) {
+        currency.code
+    } else {
+        "${currency.symbol} ${currency.code}"
+    }
+
+@Composable
+private fun SettingsCard(content: @Composable ColumnScope.() -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.fillMaxWidth(), content = content)
+    }
+}
+
+@Composable
+private fun CardInnerDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(horizontal = 18.dp),
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+    )
+}
+
+@Composable
+private fun CsvActionTile(
+    label: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = modifier.height(48.dp)
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 8.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1
+            )
+        }
     }
 }

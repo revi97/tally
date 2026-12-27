@@ -316,7 +316,7 @@ class StressAndPermissionTest {
             }
         }
 
-        composeRule.onNodeWithText("Blocked · Tap to allow notifications").assertIsDisplayed()
+        composeRule.onNodeWithText("Blocked · Allow").assertIsDisplayed()
         composeRule.onNodeWithText("Daily check-in at 8:30 PM").performClick()
         composeRule.onNodeWithText(
             "Notifications are currently turned off for Tally. Open Android Settings and enable Notifications to receive daily check-in reminders."

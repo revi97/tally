@@ -169,13 +169,13 @@ class OneNumberUiFlowTest {
             // Access Settings right from History
             composeRule.onNodeWithContentDescription("Settings").performClick()
             composeRule.onNodeWithText("Daily check-in at 9:00 PM").performScrollTo().assertIsDisplayed()
-            composeRule.onNodeWithText("Check-in time").performScrollTo().performClick()
+            composeRule.onNodeWithText("Check-in time · 9:00 PM").performScrollTo().performClick()
             composeRule.onNodeWithText("Cancel").assertIsDisplayed()
             composeRule.onNodeWithText("Save").performClick()
-            composeRule.onNodeWithText("Reminder alerts").performScrollTo().assertIsDisplayed()
-            composeRule.onNodeWithText("Export to CSV").performScrollTo().assertIsDisplayed()
-            composeRule.onNodeWithText("Share CSV").performScrollTo().assertIsDisplayed()
-            composeRule.onNodeWithText("Import CSV").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithContentDescription("Reminder alerts").assertIsDisplayed()
+            composeRule.onNodeWithText("Export").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithText("Share").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithText("Import").performScrollTo().assertIsDisplayed()
             composeRule.onNodeWithText("Adding currency").performScrollTo().assertIsDisplayed()
             composeRule.onNodeWithText("Local currency (Home)").performScrollTo().assertIsDisplayed()
             composeRule.onNodeWithText("PIN lock").performScrollTo().assertIsDisplayed()
@@ -214,7 +214,7 @@ class OneNumberUiFlowTest {
             composeRule.onNodeWithText("Search currency or code (USD, INR...)").performTextInput("USD")
             composeRule.onNodeWithText("$ · US Dollar").performClick()
             composeRule.waitUntil(timeoutMillis = 5_000) {
-                composeRule.onAllNodesWithText("Add spend & Add money · $ US Dollar (USD)")
+                composeRule.onAllNodesWithText("$ USD")
                     .fetchSemanticsNodes().isNotEmpty()
             }
 
