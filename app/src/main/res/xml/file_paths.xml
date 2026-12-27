@@ -3,4 +3,10 @@
     <cache-path
         name="csv_exports"
         path="exports/" />
+    <external-files-path
+        name="tally_external_exports"
+        path="Documents/Tally/" />
+    <files-path
+        name="tally_internal_exports"
+        path="Tally/" />
 </paths>

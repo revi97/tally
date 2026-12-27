@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -248,6 +249,27 @@ class OneNumberUiFlowTest {
             composeRule.onNodeWithText("₹ 850").assertIsDisplayed()
             composeRule.onNodeWithText("Paid $ 10 USD").assertIsDisplayed()
             composeRule.onNodeWithText("Coffee · Debit card").assertIsDisplayed()
+
+            // Verify History date filter, payment filter, and sort by controls
+            composeRule.onNodeWithText("All payments").performClick()
+            composeRule.onNodeWithText("Debit card").performClick()
+            composeRule.onNodeWithText("Coffee · Debit card").assertIsDisplayed()
+            composeRule.waitUntil(timeoutMillis = 3_000) {
+                composeRule.onAllNodesWithText("Cloud · UPI").fetchSemanticsNodes().isEmpty()
+            }
+
+            composeRule.onNodeWithText("All dates").performClick()
+            composeRule.onAllNodesWithText("Today").onLast().performClick()
+            composeRule.onNodeWithText("Coffee · Debit card").assertIsDisplayed()
+
+            composeRule.onNodeWithText("Sort: Newest").performClick()
+            composeRule.onNodeWithText("Highest amount").performClick()
+            composeRule.onNodeWithText("Sort: Highest").assertIsDisplayed()
+
+            composeRule.onNodeWithText("Clear").performClick()
+            composeRule.waitUntil(timeoutMillis = 3_000) {
+                composeRule.onAllNodesWithText("Cloud · UPI").fetchSemanticsNodes().isNotEmpty()
+            }
         }
     }
 }

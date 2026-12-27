@@ -1,12 +1,11 @@
 package com.rev.onenumber.ui.history
 
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +21,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -32,12 +32,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.automirrored.outlined.ShowChart
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -46,11 +50,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -82,7 +89,11 @@ import com.rev.onenumber.ui.theme.OneNumberTheme
 import com.rev.onenumber.util.CsvShareHelper
 import com.rev.onenumber.util.CurrencyFormatter
 import com.rev.onenumber.util.DateTimeUtils
+import com.rev.onenumber.util.HistoryDateFilter
+import com.rev.onenumber.util.HistoryFilterHelper
+import com.rev.onenumber.util.HistoryFilterState
 import com.rev.onenumber.util.HistoryGrouping
+import com.rev.onenumber.util.HistorySortOrder
 import com.rev.onenumber.util.SpendBar
 import com.rev.onenumber.util.SpendChartHelper
 import kotlinx.coroutines.launch
@@ -90,11 +101,16 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.LocalDate
 import java.time.ZoneId
-import java.util.Locale
 
 private enum class ChartPeriod(val label: String) {
     DAY("Per day"),
     MONTH("Per month")
+}
+
+private enum class HistoryControlSheet {
+    DATE_FILTER,
+    PAYMENT_FILTER,
+    SORT_BY
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -115,45 +131,75 @@ fun HistoryScreen(
     val zoneId = remember { ZoneId.systemDefault() }
     var searchVisible by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var dateFilterName by rememberSaveable { mutableStateOf(HistoryDateFilter.ALL.name) }
+    var customStartEpochDay by rememberSaveable { mutableStateOf<Long?>(null) }
+    var customEndEpochDay by rememberSaveable { mutableStateOf<Long?>(null) }
+    var paymentFilterName by rememberSaveable { mutableStateOf<String?>(null) }
+    var sortOrderName by rememberSaveable { mutableStateOf(HistorySortOrder.NEWEST_FIRST.name) }
+    var activeControlSheet by remember { mutableStateOf<HistoryControlSheet?>(null) }
+    var showCustomDateDialog by remember { mutableStateOf(false) }
 
-    val filteredSpends = remember(spends, searchQuery, searchVisible) {
-        val q = if (searchVisible) searchQuery.trim().lowercase(Locale.US) else ""
-        if (q.isEmpty()) {
-            spends
-        } else {
-            spends.filter { spend ->
-                spend.note.lowercase(Locale.US).contains(q) ||
-                    spend.paymentType.label.lowercase(Locale.US).contains(q) ||
-                    spend.effectiveLocalCurrency.code.lowercase(Locale.US).contains(q) ||
-                    spend.effectiveEntryCurrency.code.lowercase(Locale.US).contains(q) ||
-                    (spend.entryType == EntryType.ADD_MONEY && "money added".contains(q))
-            }
-        }
+    val dateFilter = remember(dateFilterName) {
+        runCatching { HistoryDateFilter.valueOf(dateFilterName) }.getOrDefault(HistoryDateFilter.ALL)
+    }
+    val paymentFilter = remember(paymentFilterName) {
+        paymentFilterName?.let { name -> runCatching { PaymentType.valueOf(name) }.getOrNull() }
+    }
+    val sortOrder = remember(sortOrderName) {
+        runCatching { HistorySortOrder.valueOf(sortOrderName) }.getOrDefault(HistorySortOrder.NEWEST_FIRST)
+    }
+    val customStartDate = remember(customStartEpochDay) { customStartEpochDay?.let(LocalDate::ofEpochDay) }
+    val customEndDate = remember(customEndEpochDay) { customEndEpochDay?.let(LocalDate::ofEpochDay) }
+
+    val filterState = remember(
+        searchVisible,
+        searchQuery,
+        dateFilter,
+        customStartDate,
+        customEndDate,
+        paymentFilter,
+        sortOrder
+    ) {
+        HistoryFilterState(
+            query = if (searchVisible) searchQuery else "",
+            dateFilter = dateFilter,
+            customStartDate = customStartDate,
+            customEndDate = customEndDate,
+            paymentFilter = paymentFilter,
+            sortOrder = sortOrder
+        )
     }
 
-    val groups = remember(filteredSpends, today) {
-        HistoryGrouping.groupByDay(filteredSpends, today, zoneId)
+    fun clearAllFilters() {
+        searchQuery = ""
+        dateFilterName = HistoryDateFilter.ALL.name
+        customStartEpochDay = null
+        customEndEpochDay = null
+        paymentFilterName = null
+        sortOrderName = HistorySortOrder.NEWEST_FIRST.name
+    }
+
+    val filteredSpends = remember(spends, filterState, today, zoneId) {
+        HistoryFilterHelper.filterAndSort(
+            spends = spends,
+            state = filterState,
+            today = today,
+            zoneId = zoneId
+        )
+    }
+
+    val groups = remember(filteredSpends, today, sortOrder, zoneId) {
+        if (sortOrder.isAmountSort) {
+            emptyList()
+        } else {
+            HistoryGrouping.groupByDay(filteredSpends, today, zoneId)
+        }
     }
     var editingSpend by remember { mutableStateOf<SpendEntity?>(null) }
     var showGraph by rememberSaveable { mutableStateOf(false) }
 
     BackHandler(enabled = showGraph) {
         showGraph = false
-    }
-
-    val exportCsvLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("text/csv")
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            val wrote = CsvShareHelper.writeCsvToUri(context, uri, spends, localCurrency)
-            if (wrote) {
-                val noun = if (spends.size == 1) "entry" else "entries"
-                snackbarHostState.showSnackbar("Exported ${spends.size} $noun")
-            } else {
-                snackbarHostState.showSnackbar("Could not save CSV file")
-            }
-        }
     }
 
     Scaffold(
@@ -221,8 +267,36 @@ fun HistoryScreen(
 
                     IconButton(
                         onClick = {
-                            onSuppressNextLock()
-                            exportCsvLauncher.launch(CsvShareHelper.defaultFilename())
+                            val entriesToExport = if (showGraph) spends else filteredSpends
+                            scope.launch {
+                                if (entriesToExport.isEmpty()) {
+                                    snackbarHostState.showSnackbar("No entries to export")
+                                    return@launch
+                                }
+                                val result = CsvShareHelper.exportCsvToDefaultFolder(
+                                    context = context,
+                                    entries = entriesToExport,
+                                    currency = localCurrency
+                                )
+                                if (result != null) {
+                                    val noun = if (result.entryCount == 1) "entry" else "entries"
+                                    val action = snackbarHostState.showSnackbar(
+                                        message = "Saved ${result.entryCount} $noun to ${result.displayPath}",
+                                        actionLabel = "Share",
+                                        duration = SnackbarDuration.Long
+                                    )
+                                    if (action == SnackbarResult.ActionPerformed) {
+                                        onSuppressNextLock()
+                                        val shareIntent = CsvShareHelper.buildShareIntentForUri(
+                                            uri = result.uri,
+                                            filename = result.filename
+                                        )
+                                        runCatching { context.startActivity(shareIntent) }
+                                    }
+                                } else {
+                                    snackbarHostState.showSnackbar("Could not save CSV file")
+                                }
+                            }
                         },
                         modifier = Modifier.size(42.dp)
                     ) {
@@ -283,6 +357,62 @@ fun HistoryScreen(
                 )
             }
 
+            if (!showGraph) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 24.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilterControlChip(
+                        label = filterState.dateChipLabel(),
+                        active = dateFilter != HistoryDateFilter.ALL,
+                        onClick = { activeControlSheet = HistoryControlSheet.DATE_FILTER }
+                    )
+
+                    FilterControlChip(
+                        label = paymentFilter?.label ?: "All payments",
+                        active = paymentFilter != null,
+                        onClick = { activeControlSheet = HistoryControlSheet.PAYMENT_FILTER }
+                    )
+
+                    FilterControlChip(
+                        label = "Sort: ${sortOrder.chipLabel}",
+                        active = sortOrder != HistorySortOrder.NEWEST_FIRST,
+                        onClick = { activeControlSheet = HistoryControlSheet.SORT_BY }
+                    )
+
+                    if (filterState.hasNonDefaultFilters) {
+                        Surface(
+                            onClick = ::clearAllFilters,
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = "Clear filters",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "Clear",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             if (showGraph) {
                 SpendGraphSection(
                     spends = spends,
@@ -290,20 +420,66 @@ fun HistoryScreen(
                     localCurrency = localCurrency,
                     zoneId = zoneId
                 )
-            } else if (groups.isEmpty()) {
+            } else if (filteredSpends.isEmpty()) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = if (searchVisible && searchQuery.isNotBlank()) {
-                            "No matching entries"
-                        } else {
-                            "No entries yet"
-                        },
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = if (filterState.hasNonDefaultFilters) {
+                                "No matching entries"
+                            } else {
+                                "No entries yet"
+                            },
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (filterState.hasNonDefaultFilters) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            TextButton(onClick = ::clearAllFilters) {
+                                Text("Clear filters")
+                            }
+                        }
+                    }
+                }
+            } else if (sortOrder.isAmountSort) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 32.dp)
+                ) {
+                    item(key = "sort_summary") {
+                        Text(
+                            text = "${sortOrder.label} · ${filteredSpends.size} ${if (filteredSpends.size == 1) "entry" else "entries"}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(
+                                start = 24.dp,
+                                end = 24.dp,
+                                top = 16.dp,
+                                bottom = 8.dp
+                            )
+                        )
+                    }
+                    items(
+                        items = filteredSpends,
+                        key = { it.id }
+                    ) { spend ->
+                        val dateLabel = DateTimeUtils.formatGroupHeader(
+                            date = DateTimeUtils.localDateOf(spend.timestampMillis, zoneId),
+                            today = today
+                        )
+                        val timeLabel = DateTimeUtils.formatTime(spend.timestampMillis, zoneId)
+                        HistoryRow(
+                            spend = spend,
+                            timeText = "$dateLabel · $timeLabel",
+                            onClick = { editingSpend = spend }
+                        )
+                        HorizontalDivider(
+                            modifier = Modifier.padding(horizontal = 24.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                        )
+                    }
                 }
             } else {
                 LazyColumn(
@@ -344,6 +520,126 @@ fun HistoryScreen(
         }
     }
 
+    val controlSheet = activeControlSheet
+    if (controlSheet != null) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { activeControlSheet = null },
+            sheetState = sheetState,
+            containerColor = MaterialTheme.colorScheme.surface
+        ) {
+            when (controlSheet) {
+                HistoryControlSheet.DATE_FILTER -> {
+                    OptionSelectionSheetContent(
+                        title = "Filter by date",
+                        options = HistoryDateFilter.entries.map { option ->
+                            val sublabel = if (option == HistoryDateFilter.CUSTOM &&
+                                dateFilter == HistoryDateFilter.CUSTOM &&
+                                customStartDate != null
+                            ) {
+                                filterState.dateChipLabel()
+                            } else {
+                                null
+                            }
+                            Triple(option, option.label, sublabel)
+                        },
+                        selected = dateFilter,
+                        onSelect = { chosen ->
+                            if (chosen == HistoryDateFilter.CUSTOM) {
+                                activeControlSheet = null
+                                showCustomDateDialog = true
+                            } else {
+                                dateFilterName = chosen.name
+                                if (chosen != HistoryDateFilter.CUSTOM) {
+                                    customStartEpochDay = null
+                                    customEndEpochDay = null
+                                }
+                                activeControlSheet = null
+                            }
+                        }
+                    )
+                }
+
+                HistoryControlSheet.PAYMENT_FILTER -> {
+                    val options = listOf<PaymentType?>(null) + PaymentType.entries
+                    OptionSelectionSheetContent(
+                        title = "Filter by payment",
+                        options = options.map { option ->
+                            Triple(option, option?.label ?: "All payments", null)
+                        },
+                        selected = paymentFilter,
+                        onSelect = { chosen ->
+                            paymentFilterName = chosen?.name
+                            activeControlSheet = null
+                        }
+                    )
+                }
+
+                HistoryControlSheet.SORT_BY -> {
+                    OptionSelectionSheetContent(
+                        title = "Sort by",
+                        options = HistorySortOrder.entries.map { option ->
+                            Triple(option, option.label, null)
+                        },
+                        selected = sortOrder,
+                        onSelect = { chosen ->
+                            sortOrderName = chosen.name
+                            activeControlSheet = null
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    if (showCustomDateDialog) {
+        val dateRangePickerState = rememberDateRangePickerState(
+            initialSelectedStartDateMillis = (customStartDate ?: today.minusDays(6))
+                .let(HistoryFilterHelper::localDateToUtcMillis),
+            initialSelectedEndDateMillis = (customEndDate ?: today)
+                .let(HistoryFilterHelper::localDateToUtcMillis)
+        )
+        DatePickerDialog(
+            onDismissRequest = { showCustomDateDialog = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val startMillis = dateRangePickerState.selectedStartDateMillis
+                        if (startMillis != null) {
+                            val endMillis = dateRangePickerState.selectedEndDateMillis ?: startMillis
+                            customStartEpochDay = HistoryFilterHelper.utcMillisToLocalDate(startMillis).toEpochDay()
+                            customEndEpochDay = HistoryFilterHelper.utcMillisToLocalDate(endMillis).toEpochDay()
+                            dateFilterName = HistoryDateFilter.CUSTOM.name
+                        }
+                        showCustomDateDialog = false
+                    },
+                    enabled = dateRangePickerState.selectedStartDateMillis != null
+                ) {
+                    Text("Apply")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCustomDateDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        ) {
+            DateRangePicker(
+                state = dateRangePickerState,
+                title = {
+                    Text(
+                        text = "Select date range",
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(start = 24.dp, top = 16.dp)
+                    )
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(480.dp)
+            )
+        }
+    }
+
     val target = editingSpend
     if (target != null) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -363,6 +659,118 @@ fun HistoryScreen(
                     editingSpend = null
                 }
             )
+        }
+    }
+}
+
+@Composable
+private fun FilterControlChip(
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = if (active) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant
+        },
+        border = if (active) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                color = if (active) {
+                    MaterialTheme.colorScheme.onPrimary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
+            )
+            Icon(
+                imageVector = Icons.Outlined.KeyboardArrowDown,
+                contentDescription = null,
+                tint = if (active) {
+                    MaterialTheme.colorScheme.onPrimary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.size(18.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun <T> OptionSelectionSheetContent(
+    title: String,
+    options: List<Triple<T, String, String?>>,
+    selected: T,
+    onSelect: (T) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(bottom = 24.dp)
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp)
+        )
+        options.forEachIndexed { index, (value, label, subtitle) ->
+            val isSelected = value == selected
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onSelect(value) }
+                    .padding(horizontal = 24.dp, vertical = 16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.onBackground
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                    if (subtitle != null) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                if (isSelected) {
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Icon(
+                        imageVector = Icons.Outlined.Check,
+                        contentDescription = "Selected",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+            if (index < options.lastIndex) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = 24.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                )
+            }
         }
     }
 }

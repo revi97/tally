@@ -37,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Switch
@@ -248,22 +249,6 @@ fun SettingsScreen(
         }
     }
 
-    val createCsvLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("text/csv")
-    ) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            val spends = onLoadSpendsForExport()
-            val wrote = CsvShareHelper.writeCsvToUri(context, uri, spends, localCurrency)
-            if (wrote) {
-                val noun = if (spends.size == 1) "entry" else "entries"
-                snackbarHostState.showSnackbar("Exported ${spends.size} $noun")
-            } else {
-                snackbarHostState.showSnackbar("Could not save CSV file")
-            }
-        }
-    }
-
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets.safeDrawing,
@@ -458,8 +443,37 @@ fun SettingsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable {
-                        onSuppressNextLock()
-                        createCsvLauncher.launch(CsvShareHelper.defaultFilename())
+                        scope.launch {
+                            val spends = onLoadSpendsForExport()
+                            if (spends.isEmpty()) {
+                                snackbarHostState.showSnackbar("No entries to export")
+                                return@launch
+                            }
+                            val result = CsvShareHelper.exportCsvToDefaultFolder(
+                                context = context,
+                                entries = spends,
+                                currency = localCurrency
+                            )
+                            if (result != null) {
+                                val noun = if (result.entryCount == 1) "entry" else "entries"
+                                val action = snackbarHostState.showSnackbar(
+                                    message = "Saved ${result.entryCount} $noun to ${result.displayPath}",
+                                    actionLabel = "Share",
+                                    duration = SnackbarDuration.Long
+                                )
+                                if (action == SnackbarResult.ActionPerformed) {
+                                    onSuppressNextLock()
+                                    val shareIntent = CsvShareHelper.buildShareIntentForUri(
+                                        uri = result.uri,
+                                        filename = result.filename
+                                    )
+                                    runCatching { context.startActivity(shareIntent) }
+                                        .onFailure { snackbarHostState.showSnackbar("No app available to share CSV") }
+                                }
+                            } else {
+                                snackbarHostState.showSnackbar("Could not save CSV file")
+                            }
+                        }
                     }
                     .padding(horizontal = 24.dp, vertical = 20.dp)
             ) {
@@ -470,7 +484,7 @@ fun SettingsScreen(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Save Excel-ready CSV with both currencies",
+                    text = "Save to Documents/Tally folder (both currencies)",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
