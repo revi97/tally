@@ -65,6 +65,14 @@ class HistoryFilterHelperTest {
         )
         assertEquals(listOf(1L), onlyToday.map { it.id })
 
+        val onlyYesterday = HistoryFilterHelper.filterAndSort(
+            spends = sampleSpends,
+            state = HistoryFilterState(dateFilter = HistoryDateFilter.YESTERDAY),
+            today = today,
+            zoneId = istZone
+        )
+        assertEquals(emptyList<Long>(), onlyYesterday.map { it.id })
+
         val last7 = HistoryFilterHelper.filterAndSort(
             spends = sampleSpends,
             state = HistoryFilterState(dateFilter = HistoryDateFilter.LAST_7_DAYS),
@@ -80,6 +88,14 @@ class HistoryFilterHelperTest {
             zoneId = istZone
         )
         assertEquals(listOf(1L, 2L, 3L), thisMonth.map { it.id })
+
+        val last30 = HistoryFilterHelper.filterAndSort(
+            spends = sampleSpends,
+            state = HistoryFilterState(dateFilter = HistoryDateFilter.LAST_30_DAYS),
+            today = today,
+            zoneId = istZone
+        )
+        assertEquals(listOf(1L, 2L, 3L), last30.map { it.id })
 
         val custom = HistoryFilterHelper.filterAndSort(
             spends = sampleSpends,
@@ -158,7 +174,9 @@ class HistoryFilterHelperTest {
             paymentFilter = PaymentType.UPI,
             sortOrder = HistorySortOrder.LOWEST_AMOUNT
         )
-        assertEquals("25 Dec – 27 Dec", state.dateChipLabel())
+        assertEquals("25 Dec – 27 Dec · 3 days", state.dateChipLabel())
+        assertEquals("27 Dec · 1 day", HistoryFilterHelper.formatRangeSummary(today, null))
+        assertEquals("Tap start & end date", HistoryFilterHelper.formatRangeSummary(null, null))
         val result = HistoryFilterHelper.filterAndSort(sampleSpends, state, today, istZone)
         assertEquals(listOf(1L), result.map { it.id })
     }

@@ -5,10 +5,11 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -32,15 +34,19 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.automirrored.outlined.ShowChart
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.CreditCard
+import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.FileDownload
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.Payments
+import androidx.compose.material.icons.outlined.QrCode2
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.SwapVert
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -75,12 +81,15 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.rev.onenumber.data.AppCurrency
 import com.rev.onenumber.data.EntryType
 import com.rev.onenumber.data.PaymentType
@@ -113,7 +122,7 @@ private enum class HistoryControlSheet {
     SORT_BY
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun HistoryScreen(
     spends: List<SpendEntity>,
@@ -361,54 +370,38 @@ fun HistoryScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
                         .padding(horizontal = 24.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    FilterControlChip(
-                        label = filterState.dateChipLabel(),
+                    SymbolControlPill(
+                        icon = Icons.Outlined.DateRange,
+                        contentDescription = "Filter by date",
                         active = dateFilter != HistoryDateFilter.ALL,
                         onClick = { activeControlSheet = HistoryControlSheet.DATE_FILTER }
                     )
 
-                    FilterControlChip(
-                        label = paymentFilter?.label ?: "All payments",
+                    SymbolControlPill(
+                        icon = paymentFilterIcon(paymentFilter),
+                        contentDescription = "Filter by payment",
                         active = paymentFilter != null,
                         onClick = { activeControlSheet = HistoryControlSheet.PAYMENT_FILTER }
                     )
 
-                    FilterControlChip(
-                        label = "Sort: ${sortOrder.chipLabel}",
+                    SymbolControlPill(
+                        icon = Icons.Outlined.SwapVert,
+                        contentDescription = "Sort entries",
                         active = sortOrder != HistorySortOrder.NEWEST_FIRST,
                         onClick = { activeControlSheet = HistoryControlSheet.SORT_BY }
                     )
 
                     if (filterState.hasNonDefaultFilters) {
-                        Surface(
-                            onClick = ::clearAllFilters,
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surface,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Close,
-                                    contentDescription = "Clear filters",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = "Clear",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
+                        SymbolControlPill(
+                            icon = Icons.Outlined.Close,
+                            contentDescription = "Clear filters",
+                            active = false,
+                            onClick = ::clearAllFilters
+                        )
                     }
                 }
             }
@@ -437,8 +430,12 @@ fun HistoryScreen(
                         )
                         if (filterState.hasNonDefaultFilters) {
                             Spacer(modifier = Modifier.height(8.dp))
-                            TextButton(onClick = ::clearAllFilters) {
-                                Text("Clear filters")
+                            IconButton(onClick = ::clearAllFilters) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = "Reset filters",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
                             }
                         }
                     }
@@ -448,19 +445,6 @@ fun HistoryScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = 32.dp)
                 ) {
-                    item(key = "sort_summary") {
-                        Text(
-                            text = "${sortOrder.label} · ${filteredSpends.size} ${if (filteredSpends.size == 1) "entry" else "entries"}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(
-                                start = 24.dp,
-                                end = 24.dp,
-                                top = 16.dp,
-                                bottom = 8.dp
-                            )
-                        )
-                    }
                     items(
                         items = filteredSpends,
                         key = { it.id }
@@ -530,32 +514,22 @@ fun HistoryScreen(
         ) {
             when (controlSheet) {
                 HistoryControlSheet.DATE_FILTER -> {
-                    OptionSelectionSheetContent(
-                        title = "Filter by date",
-                        options = HistoryDateFilter.entries.map { option ->
-                            val sublabel = if (option == HistoryDateFilter.CUSTOM &&
-                                dateFilter == HistoryDateFilter.CUSTOM &&
-                                customStartDate != null
-                            ) {
-                                filterState.dateChipLabel()
-                            } else {
-                                null
-                            }
-                            Triple(option, option.label, sublabel)
+                    DateFilterSheetContent(
+                        selectedFilter = dateFilter,
+                        customRangeSummary = if (dateFilter == HistoryDateFilter.CUSTOM && customStartDate != null) {
+                            HistoryFilterHelper.formatRangeSummary(customStartDate, customEndDate)
+                        } else {
+                            null
                         },
-                        selected = dateFilter,
-                        onSelect = { chosen ->
-                            if (chosen == HistoryDateFilter.CUSTOM) {
-                                activeControlSheet = null
-                                showCustomDateDialog = true
-                            } else {
-                                dateFilterName = chosen.name
-                                if (chosen != HistoryDateFilter.CUSTOM) {
-                                    customStartEpochDay = null
-                                    customEndEpochDay = null
-                                }
-                                activeControlSheet = null
-                            }
+                        onSelectPreset = { chosen ->
+                            dateFilterName = chosen.name
+                            customStartEpochDay = null
+                            customEndEpochDay = null
+                            activeControlSheet = null
+                        },
+                        onOpenCustomPicker = {
+                            activeControlSheet = null
+                            showCustomDateDialog = true
                         }
                     )
                 }
@@ -593,51 +567,23 @@ fun HistoryScreen(
     }
 
     if (showCustomDateDialog) {
-        val dateRangePickerState = rememberDateRangePickerState(
-            initialSelectedStartDateMillis = (customStartDate ?: today.minusDays(6))
-                .let(HistoryFilterHelper::localDateToUtcMillis),
-            initialSelectedEndDateMillis = (customEndDate ?: today)
-                .let(HistoryFilterHelper::localDateToUtcMillis)
-        )
-        DatePickerDialog(
-            onDismissRequest = { showCustomDateDialog = false },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val startMillis = dateRangePickerState.selectedStartDateMillis
-                        if (startMillis != null) {
-                            val endMillis = dateRangePickerState.selectedEndDateMillis ?: startMillis
-                            customStartEpochDay = HistoryFilterHelper.utcMillisToLocalDate(startMillis).toEpochDay()
-                            customEndEpochDay = HistoryFilterHelper.utcMillisToLocalDate(endMillis).toEpochDay()
-                            dateFilterName = HistoryDateFilter.CUSTOM.name
-                        }
-                        showCustomDateDialog = false
-                    },
-                    enabled = dateRangePickerState.selectedStartDateMillis != null
-                ) {
-                    Text("Apply")
-                }
+        CustomDateRangeDialog(
+            initialStartDate = if (dateFilter == HistoryDateFilter.CUSTOM) customStartDate else null,
+            initialEndDate = if (dateFilter == HistoryDateFilter.CUSTOM) customEndDate else null,
+            onDismiss = { showCustomDateDialog = false },
+            onApply = { start, end ->
+                customStartEpochDay = start.toEpochDay()
+                customEndEpochDay = end.toEpochDay()
+                dateFilterName = HistoryDateFilter.CUSTOM.name
+                showCustomDateDialog = false
             },
-            dismissButton = {
-                TextButton(onClick = { showCustomDateDialog = false }) {
-                    Text("Cancel")
-                }
+            onResetToAll = {
+                dateFilterName = HistoryDateFilter.ALL.name
+                customStartEpochDay = null
+                customEndEpochDay = null
+                showCustomDateDialog = false
             }
-        ) {
-            DateRangePicker(
-                state = dateRangePickerState,
-                title = {
-                    Text(
-                        text = "Select date range",
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.padding(start = 24.dp, top = 16.dp)
-                    )
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(480.dp)
-            )
-        }
+        )
     }
 
     val target = editingSpend
@@ -663,47 +609,275 @@ fun HistoryScreen(
     }
 }
 
+private fun paymentFilterIcon(paymentType: PaymentType?): ImageVector {
+    return when (paymentType) {
+        null -> Icons.Outlined.AccountBalanceWallet
+        PaymentType.UPI -> Icons.Outlined.QrCode2
+        PaymentType.CASH -> Icons.Outlined.Payments
+        PaymentType.DEBIT_CARD, PaymentType.CREDIT_CARD -> Icons.Outlined.CreditCard
+    }
+}
+
 @Composable
-private fun FilterControlChip(
-    label: String,
+private fun SymbolControlPill(
+    icon: ImageVector,
+    contentDescription: String,
     active: Boolean,
     onClick: () -> Unit
 ) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
         color = if (active) {
             MaterialTheme.colorScheme.primary
         } else {
             MaterialTheme.colorScheme.surfaceVariant
         },
-        border = if (active) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        border = if (active) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier.size(width = 50.dp, height = 40.dp)
     ) {
-        Row(
-            modifier = Modifier.padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                maxLines = 1,
-                color = if (active) {
-                    MaterialTheme.colorScheme.onPrimary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                }
-            )
+        Box(contentAlignment = Alignment.Center) {
             Icon(
-                imageVector = Icons.Outlined.KeyboardArrowDown,
-                contentDescription = null,
+                imageVector = icon,
+                contentDescription = contentDescription,
                 tint = if (active) {
                     MaterialTheme.colorScheme.onPrimary
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(20.dp)
             )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DateFilterSheetContent(
+    selectedFilter: HistoryDateFilter,
+    customRangeSummary: String?,
+    onSelectPreset: (HistoryDateFilter) -> Unit,
+    onOpenCustomPicker: () -> Unit
+) {
+    val presets = remember {
+        listOf(
+            HistoryDateFilter.ALL,
+            HistoryDateFilter.TODAY,
+            HistoryDateFilter.YESTERDAY,
+            HistoryDateFilter.LAST_7_DAYS,
+            HistoryDateFilter.THIS_MONTH,
+            HistoryDateFilter.LAST_30_DAYS
+        )
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 24.dp)
+            .padding(bottom = 28.dp)
+    ) {
+        Text(
+            text = "Filter by date",
+            style = MaterialTheme.typography.titleLarge,
+            color = MaterialTheme.colorScheme.onBackground,
+            modifier = Modifier.padding(vertical = 8.dp)
+        )
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            presets.forEach { preset ->
+                val isSelected = selectedFilter == preset
+                Surface(
+                    onClick = { onSelectPreset(preset) },
+                    shape = RoundedCornerShape(14.dp),
+                    color = if (isSelected) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant
+                    },
+                    border = if (isSelected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Text(
+                        text = preset.label,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (isSelected) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Surface(
+            onClick = onOpenCustomPicker,
+            shape = RoundedCornerShape(16.dp),
+            color = if (selectedFilter == HistoryDateFilter.CUSTOM) {
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant
+            },
+            border = BorderStroke(
+                1.dp,
+                if (selectedFilter == HistoryDateFilter.CUSTOM) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant
+                }
+            ),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.DateRange,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onBackground
+                    )
+                    Column {
+                        Text(
+                            text = "Custom date range",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Text(
+                            text = customRangeSummary ?: "Choose start & end dates on calendar",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                if (selectedFilter == HistoryDateFilter.CUSTOM) {
+                    Icon(
+                        imageVector = Icons.Outlined.Check,
+                        contentDescription = "Selected",
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CustomDateRangeDialog(
+    initialStartDate: LocalDate?,
+    initialEndDate: LocalDate?,
+    onDismiss: () -> Unit,
+    onApply: (LocalDate, LocalDate) -> Unit,
+    onResetToAll: () -> Unit
+) {
+    val dateRangePickerState = rememberDateRangePickerState(
+        initialSelectedStartDateMillis = initialStartDate?.let(HistoryFilterHelper::localDateToUtcMillis),
+        initialSelectedEndDateMillis = initialEndDate?.let(HistoryFilterHelper::localDateToUtcMillis)
+    )
+    val startDate = dateRangePickerState.selectedStartDateMillis?.let(HistoryFilterHelper::utcMillisToLocalDate)
+    val endDate = dateRangePickerState.selectedEndDateMillis?.let(HistoryFilterHelper::utcMillisToLocalDate)
+    val rangeSummary = HistoryFilterHelper.formatRangeSummary(startDate, endDate)
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 4.dp,
+            modifier = Modifier
+                .fillMaxWidth(0.94f)
+                .heightIn(max = 620.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 16.dp, bottom = 12.dp)
+            ) {
+                Text(
+                    text = rangeSummary,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.padding(horizontal = 20.dp)
+                )
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                DateRangePicker(
+                    state = dateRangePickerState,
+                    title = null,
+                    headline = null,
+                    showModeToggle = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .heightIn(max = 470.dp)
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(
+                        onClick = {
+                            if (startDate != null) {
+                                dateRangePickerState.setSelection(null, null)
+                            } else {
+                                onResetToAll()
+                            }
+                        }
+                    ) {
+                        Text(if (startDate != null) "Clear" else "All dates")
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(onClick = onDismiss) {
+                            Text("Cancel")
+                        }
+                        Button(
+                            onClick = {
+                                val resolvedStart = startDate ?: return@Button
+                                val resolvedEnd = endDate ?: resolvedStart
+                                val normalizedStart = if (resolvedStart.isAfter(resolvedEnd)) resolvedEnd else resolvedStart
+                                val normalizedEnd = if (resolvedStart.isAfter(resolvedEnd)) resolvedStart else resolvedEnd
+                                onApply(normalizedStart, normalizedEnd)
+                            },
+                            enabled = startDate != null,
+                            shape = RoundedCornerShape(16.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            )
+                        ) {
+                            Text("Apply")
+                        }
+                    }
+                }
+            }
         }
     }
 }

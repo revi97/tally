@@ -250,23 +250,23 @@ class OneNumberUiFlowTest {
             composeRule.onNodeWithText("Paid $ 10 USD").assertIsDisplayed()
             composeRule.onNodeWithText("Coffee · Debit card").assertIsDisplayed()
 
-            // Verify History date filter, payment filter, and sort by controls
-            composeRule.onNodeWithText("All payments").performClick()
+            // Verify History symbol-based date filter, payment filter, and sort by controls
+            composeRule.onNodeWithContentDescription("Filter by payment").performClick()
             composeRule.onNodeWithText("Debit card").performClick()
             composeRule.onNodeWithText("Coffee · Debit card").assertIsDisplayed()
             composeRule.waitUntil(timeoutMillis = 3_000) {
                 composeRule.onAllNodesWithText("Cloud · UPI").fetchSemanticsNodes().isEmpty()
             }
 
-            composeRule.onNodeWithText("All dates").performClick()
+            composeRule.onNodeWithContentDescription("Filter by date").performClick()
+            composeRule.onNodeWithText("Custom date range").assertIsDisplayed()
             composeRule.onAllNodesWithText("Today").onLast().performClick()
             composeRule.onNodeWithText("Coffee · Debit card").assertIsDisplayed()
 
-            composeRule.onNodeWithText("Sort: Newest").performClick()
+            composeRule.onNodeWithContentDescription("Sort entries").performClick()
             composeRule.onNodeWithText("Highest amount").performClick()
-            composeRule.onNodeWithText("Sort: Highest").assertIsDisplayed()
 
-            composeRule.onNodeWithText("Clear").performClick()
+            composeRule.onNodeWithContentDescription("Clear filters").performClick()
             composeRule.waitUntil(timeoutMillis = 3_000) {
                 composeRule.onAllNodesWithText("Cloud · UPI").fetchSemanticsNodes().isNotEmpty()
             }
