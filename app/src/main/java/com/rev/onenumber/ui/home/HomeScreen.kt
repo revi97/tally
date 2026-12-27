@@ -42,16 +42,12 @@ import androidx.compose.ui.unit.dp
 import com.rev.onenumber.data.AppCurrency
 import com.rev.onenumber.data.SpendTotals
 import com.rev.onenumber.ui.theme.OneNumberTheme
-import com.rev.onenumber.util.CurrencyConverter
 import com.rev.onenumber.util.CurrencyFormatter
-import com.rev.onenumber.util.FxRatesSnapshot
 
 @Composable
 fun HomeScreen(
     totals: SpendTotals,
-    currency: AppCurrency,
-    localCurrency: AppCurrency = currency,
-    fxRates: FxRatesSnapshot = FxRatesSnapshot(),
+    localCurrency: AppCurrency,
     isDarkTheme: Boolean,
     snackbarHostState: SnackbarHostState,
     onToggleDarkMode: () -> Unit,
@@ -126,66 +122,33 @@ fun HomeScreen(
                     Spacer(modifier = Modifier.height(12.dp))
 
                     Text(
-                        text = CurrencyFormatter.formatPaise(totals.monthPaise, currency),
+                        text = CurrencyFormatter.formatPaise(totals.monthPaise, localCurrency),
                         style = MaterialTheme.typography.displayLarge,
                         color = if (totals.monthPaise > 0L) debitColor else MaterialTheme.colorScheme.onBackground,
                         textAlign = TextAlign.Center
                     )
 
-                    val monthLocalEq = CurrencyConverter.formatLocalEquivalent(
-                        amountPaise = totals.monthPaise,
-                        activeCurrency = currency,
-                        localCurrency = localCurrency,
-                        snapshot = fxRates
-                    )
-                    if (monthLocalEq != null) {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = monthLocalEq,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center
-                        )
-                    }
-
                     Spacer(modifier = Modifier.height(18.dp))
 
                     Text(
-                        text = "Today ${CurrencyFormatter.formatPaise(totals.todayPaise, currency)}",
+                        text = "Today ${CurrencyFormatter.formatPaise(totals.todayPaise, localCurrency)}",
                         style = MaterialTheme.typography.titleMedium,
                         color = if (totals.todayPaise > 0L) debitColor else MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
-                    if (totals.todayPaise > 0L) {
-                        val todayLocalEq = CurrencyConverter.formatLocalEquivalent(
-                            amountPaise = totals.todayPaise,
-                            activeCurrency = currency,
-                            localCurrency = localCurrency,
-                            snapshot = fxRates
-                        )
-                        if (todayLocalEq != null) {
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "Today $todayLocalEq",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center
-                            )
-                        }
-                    }
 
                     if (totals.hasAddedMoney) {
                         Spacer(modifier = Modifier.height(10.dp))
                         val balanceColor = if (totals.balancePaise >= 0L) creditColor else debitColor
                         val balanceAnnotated = buildAnnotatedString {
                             withStyle(SpanStyle(color = balanceColor, fontWeight = FontWeight.Medium)) {
-                                append("Balance ${CurrencyFormatter.formatPaise(totals.balancePaise, currency)}")
+                                append("Balance ${CurrencyFormatter.formatPaise(totals.balancePaise, localCurrency)}")
                             }
                             withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) {
                                 append(" · ")
                             }
                             withStyle(SpanStyle(color = creditColor)) {
-                                append("Added ${CurrencyFormatter.formatPaise(totals.addedTotalPaise, currency)}")
+                                append("Added ${CurrencyFormatter.formatPaise(totals.addedTotalPaise, localCurrency)}")
                             }
                         }
                         Text(
@@ -193,21 +156,6 @@ fun HomeScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             textAlign = TextAlign.Center
                         )
-                        val balanceLocalEq = CurrencyConverter.formatLocalEquivalent(
-                            amountPaise = totals.balancePaise,
-                            activeCurrency = currency,
-                            localCurrency = localCurrency,
-                            snapshot = fxRates
-                        )
-                        if (balanceLocalEq != null) {
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "Balance $balanceLocalEq",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center
-                            )
-                        }
                     }
                 }
 

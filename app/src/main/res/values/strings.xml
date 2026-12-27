@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">One Number</string>
+    <string name="app_name">Tally</string>
     <string name="widget_description">Shows your monthly and daily spend totals</string>
     <string name="widget_month_label">Spent this month</string>
     <string name="widget_add_cd">Add spend</string>

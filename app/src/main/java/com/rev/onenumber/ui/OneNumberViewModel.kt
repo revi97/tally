@@ -38,8 +38,16 @@ class OneNumberViewModel(
     private val _currentDate = MutableStateFlow(todayProvider())
     val currentDate: StateFlow<LocalDate> = _currentDate.asStateFlow()
 
+    val localCurrency: StateFlow<AppCurrency> = settingsRepository
+        .localCurrency
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = AppCurrency.detectDeviceLocalCurrency()
+        )
+
     val totals: StateFlow<SpendTotals> = spendRepository
-        .observeTotals(_currentDate)
+        .observeTotals(_currentDate, localCurrency)
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
@@ -78,6 +86,14 @@ class OneNumberViewModel(
             initialValue = null
         )
 
+    val onboardingCompleted: StateFlow<Boolean?> = settingsRepository
+        .onboardingCompleted
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = null
+        )
+
     val securitySettings: StateFlow<SecuritySettings?> = settingsRepository
         .securitySettings
         .stateIn(
@@ -103,14 +119,6 @@ class OneNumberViewModel(
             initialValue = AppCurrency.INR
         )
 
-    val localCurrency: StateFlow<AppCurrency> = settingsRepository
-        .localCurrency
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.Eagerly,
-            initialValue = AppCurrency.detectDeviceLocalCurrency()
-        )
-
     val fxRates: StateFlow<FxRatesSnapshot> = settingsRepository
         .fxRates
         .stateIn(
@@ -127,6 +135,8 @@ class OneNumberViewModel(
 
     private val _initialLockChecked = MutableStateFlow(false)
     val initialLockChecked: StateFlow<Boolean> = _initialLockChecked.asStateFlow()
+
+    private var lastOpenRateCheckMillis: Long = 0L
 
     val backStack = mutableStateListOf(Screen.HOME)
 
@@ -183,16 +193,19 @@ class OneNumberViewModel(
 
     suspend fun addSpend(
         amountPaise: Long,
-        category: SpendCategory,
         paymentType: PaymentType,
-        note: String = ""
+        note: String = "",
+        category: SpendCategory = SpendCategory.OTHER
     ): Long {
         refreshDate()
         return spendRepository.addSpend(
             amountPaise = amountPaise,
             category = category,
             paymentType = paymentType,
-            note = note
+            note = note,
+            entryCurrency = currency.value,
+            localCurrency = localCurrency.value,
+            fxRates = fxRates.value
         )
     }
 
@@ -203,7 +216,10 @@ class OneNumberViewModel(
         refreshDate()
         return spendRepository.addMoney(
             amountPaise = amountPaise,
-            paymentType = paymentType
+            paymentType = paymentType,
+            entryCurrency = currency.value,
+            localCurrency = localCurrency.value,
+            fxRates = fxRates.value
         )
     }
 
@@ -234,6 +250,12 @@ class OneNumberViewModel(
     fun markNotificationPermissionAsked() {
         viewModelScope.launch {
             settingsRepository.setNotificationPermissionAsked(true)
+        }
+    }
+
+    fun completeOnboarding() {
+        viewModelScope.launch {
+            settingsRepository.setOnboardingCompleted(true)
         }
     }
 
@@ -277,10 +299,13 @@ class OneNumberViewModel(
         }
     }
 
-    fun refreshExchangeRatesIfNeeded() {
-        val current = fxRates.value
-        val stale = !current.isLive || (nowMillisProvider() - current.updatedAtMillis) >= RATE_REFRESH_INTERVAL_MS
-        if (!stale || _isRefreshingRates.value) return
+    fun refreshExchangeRatesOnOpen() {
+        val now = nowMillisProvider()
+        if (_isRefreshingRates.value) return
+        if (lastOpenRateCheckMillis > 0L && (now - lastOpenRateCheckMillis) < OPEN_RATE_DEBOUNCE_MS) {
+            return
+        }
+        lastOpenRateCheckMillis = now
         viewModelScope.launch {
             refreshExchangeRatesNow()
         }
@@ -304,7 +329,7 @@ class OneNumberViewModel(
     }
 
     companion object {
-        private const val RATE_REFRESH_INTERVAL_MS = 12L * 60L * 60L * 1000L
+        private const val OPEN_RATE_DEBOUNCE_MS = 30_000L
     }
 
     class Factory(

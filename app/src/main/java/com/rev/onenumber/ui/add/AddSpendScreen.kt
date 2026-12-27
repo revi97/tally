@@ -5,6 +5,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,30 +13,26 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Backspace
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,14 +50,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rev.onenumber.data.AppCurrency
 import com.rev.onenumber.data.PaymentType
-import com.rev.onenumber.data.SpendCategory
+import com.rev.onenumber.ui.components.CurrencyPickerSheet
 import com.rev.onenumber.ui.theme.OneNumberTheme
 import com.rev.onenumber.util.AmountInputHelper
 import com.rev.onenumber.util.CurrencyConverter
 import com.rev.onenumber.util.CurrencyFormatter
 import com.rev.onenumber.util.FxRatesSnapshot
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AddSpendScreen(
     currency: AppCurrency = AppCurrency.INR,
@@ -69,379 +65,361 @@ fun AddSpendScreen(
     isAddMoney: Boolean = false,
     onBack: () -> Unit,
     onSettingsClick: () -> Unit,
-    onSaveSpend: (amountPaise: Long, paymentType: PaymentType, category: SpendCategory, note: String) -> Unit,
+    onSelectAddingCurrency: (AppCurrency) -> Unit = {},
+    onSaveSpend: (amountPaise: Long, paymentType: PaymentType, paidFor: String) -> Unit,
     onSaveMoney: (amountPaise: Long, paymentType: PaymentType) -> Unit = { _, _ -> }
 ) {
     var rawDigits by remember(isAddMoney) { mutableStateOf("") }
     var selectedPaymentType by remember(isAddMoney) { mutableStateOf(PaymentType.UPI) }
+    var paidForText by remember(isAddMoney) { mutableStateOf("") }
     var isSaving by remember(isAddMoney) { mutableStateOf(false) }
-    var showOtherNoteDialog by remember(isAddMoney) { mutableStateOf(false) }
-    var otherNoteInput by remember(isAddMoney) { mutableStateOf("") }
+    var showAddingCurrencyPicker by remember { mutableStateOf(false) }
+
     val amountPaise = AmountInputHelper.toPaise(rawDigits)
-    val canSave = amountPaise > 0L && !isSaving
+    val convertedLocalPaise = if (amountPaise > 0L) {
+        CurrencyConverter.convertPaise(amountPaise, currency, localCurrency, fxRates)
+    } else {
+        0L
+    }
+    val canConvert = currency.code == localCurrency.code || convertedLocalPaise != null
+    val canSave = amountPaise > 0L && canConvert && !isSaving
     val haptic = LocalHapticFeedback.current
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets.safeDrawing
     ) { innerPadding ->
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.SpaceBetween
+                .imePadding()
         ) {
-            // Top bar: Back + title + Settings
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
-                        tint = MaterialTheme.colorScheme.onBackground
-                    )
-                }
+            val fixedHeightDp = if (isAddMoney) 330f else 415f
+            val keypadRowHeight = (((maxHeight.value - fixedHeightDp) / 4f).coerceIn(44f, 64f)).dp
 
-                Text(
-                    text = if (isAddMoney) "Add money" else "Add spend",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                IconButton(
-                    onClick = onSettingsClick,
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Settings,
-                        contentDescription = "Settings",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            // Live amount readout
-            val semanticAccent = if (isAddMoney) OneNumberTheme.colors.credit else OneNumberTheme.colors.debit
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = CurrencyFormatter.formatInputRupees(rawDigits, currency),
-                    style = MaterialTheme.typography.displayLarge.copy(fontSize = 44.sp),
-                    color = if (canSave) {
-                        semanticAccent
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
-                    },
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                val localEquivalent = if (amountPaise > 0L) {
-                    CurrencyConverter.formatLocalEquivalent(
-                        amountPaise = amountPaise,
-                        activeCurrency = currency,
-                        localCurrency = localCurrency,
-                        snapshot = fxRates
-                    )
-                } else {
-                    null
-                }
-                if (localEquivalent != null) {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "$localEquivalent (${localCurrency.code})",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
-                    )
-                }
-            }
+                // Top bar: Back + title + quick adding-currency chip + Settings
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                            tint = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
 
-            // Custom large numeric keypad scaled across available height
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .padding(vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                val rows = listOf(
-                    listOf('1', '2', '3'),
-                    listOf('4', '5', '6'),
-                    listOf('7', '8', '9')
-                )
-                rows.forEach { row ->
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        row.forEach { digit ->
-                            KeypadDigitButton(
-                                label = digit.toString(),
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    rawDigits = AmountInputHelper.appendDigit(rawDigits, digit)
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxSize()
+                        Text(
+                            text = if (isAddMoney) "Add money" else "Add spend",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Surface(
+                            onClick = { showAddingCurrencyPicker = true },
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            Text(
+                                text = "${currency.code} · ${currency.symbol}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                             )
                         }
                     }
-                }
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    KeypadDigitButton(
-                        label = ".",
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            rawDigits = AmountInputHelper.appendDecimal(rawDigits)
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxSize()
-                    )
-                    KeypadDigitButton(
-                        label = "0",
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            rawDigits = AmountInputHelper.appendDigit(rawDigits, '0')
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxSize()
-                    )
-                    KeypadBackspaceButton(
-                        onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            rawDigits = AmountInputHelper.backspace(rawDigits)
-                        },
-                        onLongClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            rawDigits = ""
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxSize()
-                    )
-                }
-            }
-
-            // Payment type + Save action(s)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 6.dp, bottom = 10.dp)
-            ) {
-                Text(
-                    text = if (isAddMoney) "Added via" else "Paid by",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
-                )
-
-                val paymentRows = listOf(
-                    listOf(PaymentType.UPI, PaymentType.CASH),
-                    listOf(PaymentType.DEBIT_CARD, PaymentType.CREDIT_CARD)
-                )
-                paymentRows.forEachIndexed { pIdx, pRow ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    IconButton(
+                        onClick = onSettingsClick,
+                        modifier = Modifier.size(48.dp)
                     ) {
-                        pRow.forEach { type ->
-                            val selected = selectedPaymentType == type
-                            Surface(
-                                onClick = { selectedPaymentType = type },
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceVariant
-                                },
-                                border = if (selected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(42.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = if (selected) "● ${type.label}" else type.label,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        maxLines = 1,
-                                        color = if (selected) {
-                                            MaterialTheme.colorScheme.onPrimary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    if (pIdx == 0) Spacer(modifier = Modifier.height(8.dp))
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                if (isAddMoney) {
-                    Button(
-                        onClick = {
-                            if (canSave) {
-                                isSaving = true
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onSaveMoney(amountPaise, selectedPaymentType)
-                            }
-                        },
-                        enabled = canSave,
-                        shape = RoundedCornerShape(24.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = OneNumberTheme.colors.credit,
-                            contentColor = Color.White,
-                            disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                            disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(56.dp)
-                    ) {
-                        Text(
-                            text = "Add to balance",
-                            style = MaterialTheme.typography.titleMedium
+                        Icon(
+                            imageVector = Icons.Outlined.Settings,
+                            contentDescription = "Settings",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                } else {
-                    val categoryRows = listOf(
-                        listOf(SpendCategory.FOOD, SpendCategory.TRAVEL),
-                        listOf(SpendCategory.SHOPPING, SpendCategory.OTHER)
+                }
+
+                // Live amount readout + clear local currency conversion preview
+                val semanticAccent = if (isAddMoney) OneNumberTheme.colors.credit else OneNumberTheme.colors.debit
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = CurrencyFormatter.formatInputRupees(rawDigits, currency),
+                        style = MaterialTheme.typography.displayLarge.copy(fontSize = 44.sp),
+                        color = if (canSave) {
+                            semanticAccent
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                        },
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        modifier = Modifier.fillMaxWidth()
                     )
-                    categoryRows.forEachIndexed { idx, row ->
+
+                    if (currency.code != localCurrency.code) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        val subtitle = when {
+                            amountPaise <= 0L -> {
+                                val rateLine = CurrencyConverter.formatUnitRate(currency, localCurrency, fxRates)
+                                if (rateLine != null) {
+                                    "Entering in ${currency.code} · Saves in ${localCurrency.code} ($rateLine)"
+                                } else {
+                                    "Entering in ${currency.code} · Refresh rates in Settings"
+                                }
+                            }
+                            convertedLocalPaise != null -> {
+                                val verb = if (isAddMoney) "Adds" else "Saves"
+                                "$verb ${CurrencyFormatter.formatPaise(convertedLocalPaise, localCurrency)} in ${localCurrency.code}"
+                            }
+                            else -> "Exchange rate unavailable for ${currency.code} → ${localCurrency.code}"
+                        }
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+
+                // Numeric keypad with decimal key
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val rows = listOf(
+                        listOf('1', '2', '3'),
+                        listOf('4', '5', '6'),
+                        listOf('7', '8', '9')
+                    )
+                    rows.forEach { row ->
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(keypadRowHeight),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            row.forEach { category ->
-                                Button(
+                            row.forEach { digit ->
+                                KeypadDigitButton(
+                                    label = digit.toString(),
                                     onClick = {
-                                        if (canSave) {
-                                            if (category == SpendCategory.OTHER) {
-                                                otherNoteInput = ""
-                                                showOtherNoteDialog = true
-                                            } else {
-                                                isSaving = true
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                onSaveSpend(amountPaise, selectedPaymentType, category, "")
-                                            }
-                                        }
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        rawDigits = AmountInputHelper.appendDigit(rawDigits, digit)
                                     },
-                                    enabled = canSave,
-                                    shape = RoundedCornerShape(20.dp),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                                        disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
-                                    ),
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(54.dp)
+                                        .fillMaxSize()
+                                )
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(keypadRowHeight),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        KeypadDigitButton(
+                            label = ".",
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                rawDigits = AmountInputHelper.appendDecimal(rawDigits)
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxSize()
+                        )
+                        KeypadDigitButton(
+                            label = "0",
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                rawDigits = AmountInputHelper.appendDigit(rawDigits, '0')
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxSize()
+                        )
+                        KeypadBackspaceButton(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                rawDigits = AmountInputHelper.backspace(rawDigits)
+                            },
+                            onLongClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                rawDigits = ""
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxSize()
+                        )
+                    }
+                }
+
+                // Payment type + Paid for + Save
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp, bottom = 10.dp)
+                ) {
+                    Text(
+                        text = if (isAddMoney) "Added via" else "Paid by",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 4.dp, bottom = 8.dp)
+                    )
+
+                    val paymentRows = listOf(
+                        listOf(PaymentType.UPI, PaymentType.CASH),
+                        listOf(PaymentType.DEBIT_CARD, PaymentType.CREDIT_CARD)
+                    )
+                    paymentRows.forEachIndexed { pIdx, pRow ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            pRow.forEach { type ->
+                                val selected = selectedPaymentType == type
+                                Surface(
+                                    onClick = { selectedPaymentType = type },
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant
+                                    },
+                                    border = if (selected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(42.dp)
                                 ) {
-                                    Text(
-                                        text = category.label,
-                                        style = MaterialTheme.typography.titleMedium
-                                    )
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = if (selected) "● ${type.label}" else type.label,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            maxLines = 1,
+                                            color = if (selected) {
+                                                MaterialTheme.colorScheme.onPrimary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            }
+                                        )
+                                    }
                                 }
                             }
                         }
-                        if (idx == 0) Spacer(modifier = Modifier.height(10.dp))
+                        if (pIdx == 0) Spacer(modifier = Modifier.height(8.dp))
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    if (isAddMoney) {
+                        Button(
+                            onClick = {
+                                if (canSave) {
+                                    isSaving = true
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSaveMoney(amountPaise, selectedPaymentType)
+                                }
+                            },
+                            enabled = canSave,
+                            shape = RoundedCornerShape(24.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = OneNumberTheme.colors.credit,
+                                contentColor = Color.White,
+                                disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(56.dp)
+                        ) {
+                            Text(
+                                text = "Add to balance",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                        }
+                    } else {
+                        OutlinedTextField(
+                            value = paidForText,
+                            onValueChange = { if (it.length <= 60) paidForText = it },
+                            label = { Text("Paid for") },
+                            placeholder = { Text("Coffee, groceries, cab... (optional)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Button(
+                            onClick = {
+                                if (canSave) {
+                                    isSaving = true
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onSaveSpend(amountPaise, selectedPaymentType, paidForText.trim())
+                                }
+                            },
+                            enabled = canSave,
+                            shape = RoundedCornerShape(24.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                                disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(54.dp)
+                        ) {
+                            Text(
+                                text = "Save spend",
+                                style = MaterialTheme.typography.titleMedium
+                            )
+                        }
                     }
                 }
             }
         }
     }
 
-    if (showOtherNoteDialog) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { showOtherNoteDialog = false },
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surface
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .imePadding()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 24.dp)
-                    .padding(bottom = 24.dp)
-            ) {
-                Text(
-                    text = "What was this spend for?",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Spacer(modifier = Modifier.height(16.dp))
-                OutlinedTextField(
-                    value = otherNoteInput,
-                    onValueChange = { if (it.length <= 50) otherNoteInput = it },
-                    label = { Text("Details (optional)") },
-                    placeholder = { Text("e.g. Medicine, Gifts, Rent") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(modifier = Modifier.height(20.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End
-                ) {
-                    TextButton(onClick = { showOtherNoteDialog = false }) {
-                        Text("Cancel")
-                    }
-                    Spacer(modifier = Modifier.size(8.dp))
-                    Button(
-                        onClick = {
-                            if (canSave) {
-                                isSaving = true
-                                showOtherNoteDialog = false
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onSaveSpend(
-                                    amountPaise,
-                                    selectedPaymentType,
-                                    SpendCategory.OTHER,
-                                    otherNoteInput.trim()
-                                )
-                            }
-                        },
-                        shape = RoundedCornerShape(18.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
-                        )
-                    ) {
-                        Text("Save")
-                    }
-                }
-            }
-        }
+    if (showAddingCurrencyPicker) {
+        CurrencyPickerSheet(
+            title = "Adding currency",
+            selectedCurrency = currency,
+            priorityCodes = listOf(currency.code, localCurrency.code),
+            onSelect = { chosen ->
+                onSelectAddingCurrency(chosen)
+                showAddingCurrencyPicker = false
+            },
+            onDismiss = { showAddingCurrencyPicker = false }
+        )
     }
 }
 
@@ -455,12 +433,12 @@ private fun KeypadDigitButton(
         onClick = onClick,
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.background,
-        modifier = modifier.heightIn(min = 48.dp, max = 72.dp)
+        modifier = modifier
     ) {
         Box(contentAlignment = Alignment.Center) {
             Text(
                 text = label,
-                fontSize = 28.sp,
+                fontSize = 26.sp,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onBackground
             )
@@ -478,7 +456,6 @@ private fun KeypadBackspaceButton(
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .heightIn(min = 48.dp, max = 72.dp)
             .clip(RoundedCornerShape(18.dp))
             .combinedClickable(
                 onClick = onClick,

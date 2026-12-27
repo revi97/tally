@@ -13,7 +13,7 @@ import java.time.LocalDate
 
 object CsvShareHelper {
     fun defaultFilename(date: LocalDate = LocalDate.now()): String =
-        "one-number-spends-$date.csv"
+        "tally-spends-$date.csv"
 
     suspend fun writeCsvToUri(
         context: Context,

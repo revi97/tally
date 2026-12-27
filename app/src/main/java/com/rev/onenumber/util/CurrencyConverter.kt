@@ -101,15 +101,28 @@ object CurrencyConverter {
         to: AppCurrency,
         snapshot: FxRatesSnapshot = FxRatesSnapshot()
     ): String? {
-        if (from.code == to.code) return "1 ${from.code} = 1 ${to.code}"
-        val fromRate = snapshot.ratesPerUsd[from.code] ?: BUNDLED_RATES_PER_USD[from.code] ?: return null
-        val toRate = snapshot.ratesPerUsd[to.code] ?: BUNDLED_RATES_PER_USD[to.code] ?: return null
-        if (fromRate <= 0.0 || toRate <= 0.0) return null
+        val numeric = formatNumericRate(from, to, snapshot)
+        if (numeric.isEmpty()) return null
+        return if (from.code == to.code) {
+            "1 ${from.code} = 1 ${to.code}"
+        } else {
+            "1 ${from.code} ≈ $numeric ${to.code}"
+        }
+    }
+
+    fun formatNumericRate(
+        from: AppCurrency,
+        to: AppCurrency,
+        snapshot: FxRatesSnapshot = FxRatesSnapshot()
+    ): String {
+        if (from.code == to.code) return "1"
+        val fromRate = snapshot.ratesPerUsd[from.code] ?: BUNDLED_RATES_PER_USD[from.code] ?: return ""
+        val toRate = snapshot.ratesPerUsd[to.code] ?: BUNDLED_RATES_PER_USD[to.code] ?: return ""
+        if (fromRate <= 0.0 || toRate <= 0.0) return ""
 
         val ratio = BigDecimal.valueOf(toRate)
             .divide(BigDecimal.valueOf(fromRate), MathContext.DECIMAL64)
         val scale = if (ratio >= BigDecimal.TEN) 2 else 4
-        val rounded = ratio.setScale(scale, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
-        return "1 ${from.code} ≈ $rounded ${to.code}"
+        return ratio.setScale(scale, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString()
     }
 }

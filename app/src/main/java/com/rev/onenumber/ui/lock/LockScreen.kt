@@ -81,7 +81,7 @@ fun LockScreen(
                 modifier = Modifier.padding(top = 36.dp)
             ) {
                 Text(
-                    text = "One Number",
+                    text = "Tally",
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onBackground
                 )

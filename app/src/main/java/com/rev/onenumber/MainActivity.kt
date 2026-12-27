@@ -39,7 +39,9 @@ import com.rev.onenumber.ui.home.HomeScreen
 import com.rev.onenumber.ui.lock.LockScreen
 import com.rev.onenumber.ui.settings.SettingsScreen
 import com.rev.onenumber.ui.theme.OneNumberTheme
+import com.rev.onenumber.ui.welcome.WelcomeScreen
 import com.rev.onenumber.util.BiometricHelper
+import com.rev.onenumber.util.CurrencyConverter
 import com.rev.onenumber.util.CurrencyFormatter
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -79,6 +81,7 @@ class MainActivity : FragmentActivity() {
             val securitySettings by viewModel.securitySettings.collectAsStateWithLifecycle()
             val initialLockChecked by viewModel.initialLockChecked.collectAsStateWithLifecycle()
             val isUnlocked by viewModel.isUnlocked.collectAsStateWithLifecycle()
+            val onboardingCompleted by viewModel.onboardingCompleted.collectAsStateWithLifecycle()
             val isDarkTheme = darkModeState?.overrideDark ?: isSystemInDarkTheme()
 
             LaunchedEffect(isDarkTheme) {
@@ -118,18 +121,16 @@ class MainActivity : FragmentActivity() {
                     }
                 }
 
-                LaunchedEffect(currency, localCurrency) {
-                    if (currency != localCurrency) {
-                        viewModel.refreshExchangeRatesIfNeeded()
-                    }
-                }
+                val ready = initialLockChecked &&
+                    securitySettings != null &&
+                    darkModeState != null &&
+                    onboardingCompleted != null
 
-                val ready = initialLockChecked && securitySettings != null && darkModeState != null
-
-                LaunchedEffect(ready, isUnlocked, notificationPermissionAsked) {
+                LaunchedEffect(ready, isUnlocked, onboardingCompleted, notificationPermissionAsked) {
                     if (
                         ready &&
                         isUnlocked &&
+                        onboardingCompleted == true &&
                         notificationPermissionAsked == false
                     ) {
                         viewModel.markNotificationPermissionAsked()
@@ -172,7 +173,7 @@ class MainActivity : FragmentActivity() {
                             suppressNextBackgroundLock = true
                             BiometricHelper.showPrompt(
                                 activity = this@MainActivity,
-                                title = "Unlock One Number",
+                                title = "Unlock Tally",
                                 subtitle = "Use your fingerprint",
                                 negativeButtonText = if (currentSecurity.pinEnabled) "Use PIN" else "Cancel",
                                 onSuccess = {
@@ -186,14 +187,24 @@ class MainActivity : FragmentActivity() {
                         },
                         onUnlocked = { viewModel.unlock() }
                     )
+                } else if (onboardingCompleted == false && currentScreen == Screen.HOME) {
+                    WelcomeScreen(
+                        localCurrency = localCurrency,
+                        addingCurrency = currency,
+                        reminderTime = reminderTime,
+                        onSetLocalCurrency = viewModel::setLocalCurrency,
+                        onSetAddingCurrency = viewModel::setCurrency,
+                        onSetReminderEnabled = viewModel::setReminderEnabled,
+                        onMarkNotificationPermissionAsked = viewModel::markNotificationPermissionAsked,
+                        onSuppressNextLock = { suppressNextBackgroundLock = true },
+                        onFinish = { viewModel.completeOnboarding() }
+                    )
                 } else {
                     when (currentScreen) {
                         Screen.HOME -> {
                             HomeScreen(
                                 totals = totals,
-                                currency = currency,
                                 localCurrency = localCurrency,
-                                fxRates = fxRates,
                                 isDarkTheme = isDarkTheme,
                                 snackbarHostState = snackbarHostState,
                                 onToggleDarkMode = { viewModel.setDarkMode(!isDarkTheme) },
@@ -212,13 +223,22 @@ class MainActivity : FragmentActivity() {
                                 isAddMoney = false,
                                 onBack = { viewModel.navigateBack() },
                                 onSettingsClick = { viewModel.navigateTo(Screen.SETTINGS) },
-                                onSaveSpend = { amountPaise, paymentType, category, note ->
+                                onSelectAddingCurrency = viewModel::setCurrency,
+                                onSaveSpend = { amountPaise, paymentType, paidFor ->
                                     scope.launch {
+                                        val entryCurrency = currency
+                                        val targetLocal = localCurrency
+                                        val rates = fxRates
+                                        val savedPaise = CurrencyConverter.convertPaise(
+                                            amountPaise = amountPaise,
+                                            from = entryCurrency,
+                                            to = targetLocal,
+                                            snapshot = rates
+                                        ) ?: amountPaise
                                         val savedId = viewModel.addSpend(
                                             amountPaise = amountPaise,
-                                            category = category,
                                             paymentType = paymentType,
-                                            note = note
+                                            note = paidFor
                                         )
                                         viewModel.resetToHome()
 
@@ -230,13 +250,9 @@ class MainActivity : FragmentActivity() {
                                         }
                                         undoDismissJob = timeoutJob
 
-                                        val categoryText = if (category == com.rev.onenumber.data.SpendCategory.OTHER && note.isNotBlank()) {
-                                            note.trim()
-                                        } else {
-                                            category.label
-                                        }
+                                        val label = paidFor.ifBlank { "Spend" }
                                         val result = snackbarHostState.showSnackbar(
-                                            message = "Added ${CurrencyFormatter.formatPaise(amountPaise, currency)} · $categoryText",
+                                            message = "Added ${CurrencyFormatter.formatPaise(savedPaise, targetLocal)} · $label",
                                             actionLabel = "Undo",
                                             duration = SnackbarDuration.Indefinite
                                         )
@@ -257,9 +273,19 @@ class MainActivity : FragmentActivity() {
                                 isAddMoney = true,
                                 onBack = { viewModel.navigateBack() },
                                 onSettingsClick = { viewModel.navigateTo(Screen.SETTINGS) },
-                                onSaveSpend = { _, _, _, _ -> },
+                                onSelectAddingCurrency = viewModel::setCurrency,
+                                onSaveSpend = { _, _, _ -> },
                                 onSaveMoney = { amountPaise, paymentType ->
                                     scope.launch {
+                                        val entryCurrency = currency
+                                        val targetLocal = localCurrency
+                                        val rates = fxRates
+                                        val savedPaise = CurrencyConverter.convertPaise(
+                                            amountPaise = amountPaise,
+                                            from = entryCurrency,
+                                            to = targetLocal,
+                                            snapshot = rates
+                                        ) ?: amountPaise
                                         val savedId = viewModel.addMoney(
                                             amountPaise = amountPaise,
                                             paymentType = paymentType
@@ -275,7 +301,7 @@ class MainActivity : FragmentActivity() {
                                         undoDismissJob = timeoutJob
 
                                         val result = snackbarHostState.showSnackbar(
-                                            message = "Added ${CurrencyFormatter.formatPaise(amountPaise, currency)} to balance",
+                                            message = "Added ${CurrencyFormatter.formatPaise(savedPaise, targetLocal)} to balance",
                                             actionLabel = "Undo",
                                             duration = SnackbarDuration.Indefinite
                                         )
@@ -293,9 +319,7 @@ class MainActivity : FragmentActivity() {
                                 HistoryScreen(
                                     spends = allSpends,
                                     today = currentDate,
-                                    currency = currency,
                                     localCurrency = localCurrency,
-                                    fxRates = fxRates,
                                     onBack = { viewModel.navigateBack() },
                                     onSettingsClick = { viewModel.navigateTo(Screen.SETTINGS) },
                                     onSuppressNextLock = { suppressNextBackgroundLock = true },
@@ -345,6 +369,7 @@ class MainActivity : FragmentActivity() {
     override fun onResume() {
         super.onResume()
         viewModel.refreshDate()
+        viewModel.refreshExchangeRatesOnOpen()
         suppressNextBackgroundLock = false
     }
 

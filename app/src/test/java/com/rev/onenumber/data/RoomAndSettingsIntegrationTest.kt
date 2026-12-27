@@ -48,6 +48,7 @@ class RoomAndSettingsIntegrationTest {
             settings1.setLocalCurrency(AppCurrency.INR)
             settings1.setReminderEnabled(true)
             settings1.setReminderTime(8, 30)
+            settings1.setOnboardingCompleted(true)
             settings1.saveFxRates(mapOf("USD" to 1.0, "GBP" to 0.78, "INR" to 85.5), 1_700_000_000_000L)
             settings1.setPin("9876")
         } finally {
@@ -73,6 +74,7 @@ class RoomAndSettingsIntegrationTest {
             assertEquals(AppCurrency.INR, settings2.localCurrency.first())
             assertTrue(settings2.reminderEnabled.first())
             assertEquals(ReminderTime(8, 30), settings2.reminderTime.first())
+            assertTrue(settings2.onboardingCompleted.first())
             val rates = settings2.fxRates.first()
             assertTrue(rates.isLive)
             assertEquals(85.5, rates.ratesPerUsd["INR"]!!, 0.0001)
@@ -149,7 +151,12 @@ class RoomAndSettingsIntegrationTest {
         helper.writableDatabase.close()
 
         val migrated = Room.databaseBuilder(context, SpendDatabase::class.java, dbName)
-            .addMigrations(SpendDatabase.MIGRATION_1_2, SpendDatabase.MIGRATION_2_3, SpendDatabase.MIGRATION_3_4)
+            .addMigrations(
+                SpendDatabase.MIGRATION_1_2,
+                SpendDatabase.MIGRATION_2_3,
+                SpendDatabase.MIGRATION_3_4,
+                SpendDatabase.MIGRATION_4_5
+            )
             .allowMainThreadQueries()
             .build()
         try {
@@ -173,13 +180,25 @@ class RoomAndSettingsIntegrationTest {
     fun csvShareHelperWritesAndBuildsShareIntent() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val entries = listOf(
-            SpendEntity(1L, 12_000L, SpendCategory.FOOD, PaymentType.UPI, System.currentTimeMillis(), EntryType.SPEND)
+            SpendEntity(
+                id = 1L,
+                amountPaise = 12_000L,
+                category = SpendCategory.FOOD,
+                paymentType = PaymentType.UPI,
+                timestampMillis = System.currentTimeMillis(),
+                entryType = EntryType.SPEND,
+                note = "Lunch",
+                localCurrencyCode = "JPY",
+                entryAmountPaise = 12_000L,
+                entryCurrencyCode = "JPY",
+                exchangeRateText = "1"
+            )
         )
         val targetFile = File(context.cacheDir, "test_export.csv")
         val wrote = CsvShareHelper.writeCsvToUri(context, Uri.fromFile(targetFile), entries, AppCurrency.JPY)
         assertTrue(wrote)
         assertTrue(targetFile.readText().contains("1,spend,"))
-        assertTrue(targetFile.readText().contains(",JPY,"))
+        assertTrue(targetFile.readText().contains(",JPY,120.00,JPY,120.00,1,Lunch,UPI"))
 
         val shareChooser = CsvShareHelper.buildShareIntent(context, entries, AppCurrency.JPY)
         assertEquals(Intent.ACTION_CHOOSER, shareChooser.action)

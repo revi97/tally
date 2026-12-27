@@ -143,17 +143,37 @@ class OneNumberViewModelTest {
         assertEquals(true, vm.darkModeState.value?.overrideDark)
 
         vm.setDarkMode(false)
-        vm.setCurrency(AppCurrency.USD)
         vm.setLocalCurrency(AppCurrency.INR)
+        vm.setCurrency(AppCurrency.USD)
         vm.setReminderTime(7, 45)
+        vm.completeOnboarding()
         assertTrue(vm.refreshExchangeRatesNow())
         advanceUntilIdle()
         assertEquals(false, vm.darkModeState.value?.overrideDark)
         assertEquals(AppCurrency.USD, vm.currency.value)
         assertEquals(AppCurrency.INR, vm.localCurrency.value)
         assertEquals(ReminderTime(7, 45), vm.reminderTime.value)
+        assertEquals(true, vm.onboardingCompleted.value)
         assertTrue(vm.fxRates.value.isLive)
         assertEquals(86.0, vm.fxRates.value.ratesPerUsd["INR"]!!, 0.0001)
+        // Changing adding currency to USD keeps month/balance totals in local currency (INR)
+        assertEquals(100_000L, vm.totals.value.addedTotalPaise)
+        assertEquals(50_000L, vm.totals.value.balancePaise)
+
+        // Adding $10 USD converts to INR at 86.0 -> ₹ 860 while preserving $10 entry
+        val foreignId = vm.addSpend(1_000L, PaymentType.CREDIT_CARD, note = "Cloud")
+        advanceUntilIdle()
+        val savedForeign = vm.allSpends.value.first { it.id == foreignId }
+        assertEquals(86_000L, savedForeign.amountPaise)
+        assertEquals("INR", savedForeign.localCurrencyCode)
+        assertEquals(1_000L, savedForeign.entryAmountPaise)
+        assertEquals("USD", savedForeign.entryCurrencyCode)
+        assertEquals("Cloud", savedForeign.note)
+
+        // Switching local currency to EUR later leaves earlier INR spends untouched
+        vm.setLocalCurrency(AppCurrency.EUR)
+        advanceUntilIdle()
+        assertEquals("INR", vm.allSpends.value.first { it.id == foreignId }.localCurrencyCode)
 
         totalsJob.cancel()
         spendsJob.cancel()
@@ -166,6 +186,7 @@ class OneNumberViewModelTest {
         private val reminder = MutableStateFlow(false)
         private val reminderTimeFlow = MutableStateFlow(ReminderTime())
         private val permissionAskedFlow = MutableStateFlow(false)
+        private val onboardingFlow = MutableStateFlow(false)
         private val security = MutableStateFlow(SecuritySettings())
         private val darkMode = MutableStateFlow<Boolean?>(null)
         private val selectedCurrency = MutableStateFlow(AppCurrency.INR)
@@ -177,6 +198,7 @@ class OneNumberViewModelTest {
         override val reminderEnabled: Flow<Boolean> = reminder
         override val reminderTime: Flow<ReminderTime> = reminderTimeFlow
         override val notificationPermissionAsked: Flow<Boolean> = permissionAskedFlow
+        override val onboardingCompleted: Flow<Boolean> = onboardingFlow
         override val securitySettings: Flow<SecuritySettings> = security
         override val darkModeOverride: Flow<Boolean?> = darkMode
         override val currency: Flow<AppCurrency> = selectedCurrency
@@ -193,6 +215,10 @@ class OneNumberViewModelTest {
 
         override suspend fun setNotificationPermissionAsked(asked: Boolean) {
             permissionAskedFlow.value = asked
+        }
+
+        override suspend fun setOnboardingCompleted(completed: Boolean) {
+            onboardingFlow.value = completed
         }
 
         override suspend fun getLastReminderPostedDate(): String? = lastReminderPostedDate
@@ -242,21 +268,41 @@ class OneNumberViewModelTest {
         private val items = MutableStateFlow<List<SpendEntity>>(emptyList())
         private var nextId = 1L
 
-        override fun observeSumSince(startMillis: Long, entryType: EntryType): Flow<Long> =
+        override fun observeSumSince(
+            startMillis: Long,
+            localCurrencyCode: String,
+            entryType: EntryType
+        ): Flow<Long> =
             items.map { list ->
-                list.filter { it.entryType == entryType && it.timestampMillis >= startMillis }
-                    .sumOf { it.amountPaise }
+                list.filter {
+                    it.entryType == entryType &&
+                        it.localCurrencyCode == localCurrencyCode &&
+                        it.timestampMillis >= startMillis
+                }.sumOf { it.amountPaise }
             }
 
-        override suspend fun getSumSince(startMillis: Long, entryType: EntryType): Long =
-            items.value.filter { it.entryType == entryType && it.timestampMillis >= startMillis }
-                .sumOf { it.amountPaise }
+        override suspend fun getSumSince(
+            startMillis: Long,
+            localCurrencyCode: String,
+            entryType: EntryType
+        ): Long =
+            items.value.filter {
+                it.entryType == entryType &&
+                    it.localCurrencyCode == localCurrencyCode &&
+                    it.timestampMillis >= startMillis
+            }.sumOf { it.amountPaise }
 
-        override fun observeTotalSum(entryType: EntryType): Flow<Long> =
-            items.map { list -> list.filter { it.entryType == entryType }.sumOf { it.amountPaise } }
+        override fun observeTotalSum(entryType: EntryType, localCurrencyCode: String): Flow<Long> =
+            items.map { list ->
+                list.filter {
+                    it.entryType == entryType && it.localCurrencyCode == localCurrencyCode
+                }.sumOf { it.amountPaise }
+            }
 
-        override suspend fun getTotalSum(entryType: EntryType): Long =
-            items.value.filter { it.entryType == entryType }.sumOf { it.amountPaise }
+        override suspend fun getTotalSum(entryType: EntryType, localCurrencyCode: String): Long =
+            items.value.filter {
+                it.entryType == entryType && it.localCurrencyCode == localCurrencyCode
+            }.sumOf { it.amountPaise }
 
         override fun observeAllNewestFirst(): Flow<List<SpendEntity>> =
             items.map { list -> list.sortedWith(compareByDescending<SpendEntity> { it.timestampMillis }.thenByDescending { it.id }) }

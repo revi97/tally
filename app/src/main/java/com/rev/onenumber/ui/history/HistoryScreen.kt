@@ -32,7 +32,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.automirrored.outlined.ShowChart
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -75,14 +77,11 @@ import androidx.compose.ui.unit.sp
 import com.rev.onenumber.data.AppCurrency
 import com.rev.onenumber.data.EntryType
 import com.rev.onenumber.data.PaymentType
-import com.rev.onenumber.data.SpendCategory
 import com.rev.onenumber.data.SpendEntity
 import com.rev.onenumber.ui.theme.OneNumberTheme
 import com.rev.onenumber.util.CsvShareHelper
-import com.rev.onenumber.util.CurrencyConverter
 import com.rev.onenumber.util.CurrencyFormatter
 import com.rev.onenumber.util.DateTimeUtils
-import com.rev.onenumber.util.FxRatesSnapshot
 import com.rev.onenumber.util.HistoryGrouping
 import com.rev.onenumber.util.SpendBar
 import com.rev.onenumber.util.SpendChartHelper
@@ -91,6 +90,7 @@ import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.Locale
 
 private enum class ChartPeriod(val label: String) {
     DAY("Per day"),
@@ -102,9 +102,7 @@ private enum class ChartPeriod(val label: String) {
 fun HistoryScreen(
     spends: List<SpendEntity>,
     today: LocalDate,
-    currency: AppCurrency = AppCurrency.INR,
-    localCurrency: AppCurrency = currency,
-    fxRates: FxRatesSnapshot = FxRatesSnapshot(),
+    localCurrency: AppCurrency = AppCurrency.INR,
     onBack: () -> Unit,
     onSettingsClick: () -> Unit,
     onSuppressNextLock: () -> Unit,
@@ -115,8 +113,26 @@ fun HistoryScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val zoneId = remember { ZoneId.systemDefault() }
-    val groups = remember(spends, today) {
-        HistoryGrouping.groupByDay(spends, today, zoneId)
+    var searchVisible by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+
+    val filteredSpends = remember(spends, searchQuery, searchVisible) {
+        val q = if (searchVisible) searchQuery.trim().lowercase(Locale.US) else ""
+        if (q.isEmpty()) {
+            spends
+        } else {
+            spends.filter { spend ->
+                spend.note.lowercase(Locale.US).contains(q) ||
+                    spend.paymentType.label.lowercase(Locale.US).contains(q) ||
+                    spend.effectiveLocalCurrency.code.lowercase(Locale.US).contains(q) ||
+                    spend.effectiveEntryCurrency.code.lowercase(Locale.US).contains(q) ||
+                    (spend.entryType == EntryType.ADD_MONEY && "money added".contains(q))
+            }
+        }
+    }
+
+    val groups = remember(filteredSpends, today) {
+        HistoryGrouping.groupByDay(filteredSpends, today, zoneId)
     }
     var editingSpend by remember { mutableStateOf<SpendEntity?>(null) }
     var showGraph by rememberSaveable { mutableStateOf(false) }
@@ -130,7 +146,7 @@ fun HistoryScreen(
     ) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            val wrote = CsvShareHelper.writeCsvToUri(context, uri, spends, currency)
+            val wrote = CsvShareHelper.writeCsvToUri(context, uri, spends, localCurrency)
             if (wrote) {
                 val noun = if (spends.size == 1) "entry" else "entries"
                 snackbarHostState.showSnackbar("Exported ${spends.size} $noun")
@@ -183,12 +199,32 @@ fun HistoryScreen(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (!showGraph) {
+                        IconButton(
+                            onClick = {
+                                if (searchVisible) {
+                                    searchVisible = false
+                                    searchQuery = ""
+                                } else {
+                                    searchVisible = true
+                                }
+                            },
+                            modifier = Modifier.size(42.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (searchVisible) Icons.Outlined.Close else Icons.Outlined.Search,
+                                contentDescription = if (searchVisible) "Close search" else "Search history",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
                     IconButton(
                         onClick = {
                             onSuppressNextLock()
                             exportCsvLauncher.launch(CsvShareHelper.defaultFilename())
                         },
-                        modifier = Modifier.size(44.dp)
+                        modifier = Modifier.size(42.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.FileDownload,
@@ -199,7 +235,7 @@ fun HistoryScreen(
 
                     IconButton(
                         onClick = { showGraph = !showGraph },
-                        modifier = Modifier.size(44.dp)
+                        modifier = Modifier.size(42.dp)
                     ) {
                         Icon(
                             imageVector = if (showGraph) Icons.AutoMirrored.Outlined.FormatListBulleted else Icons.AutoMirrored.Outlined.ShowChart,
@@ -214,7 +250,7 @@ fun HistoryScreen(
 
                     IconButton(
                         onClick = onSettingsClick,
-                        modifier = Modifier.size(44.dp)
+                        modifier = Modifier.size(42.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Settings,
@@ -225,13 +261,33 @@ fun HistoryScreen(
                 }
             }
 
+            if (!showGraph && searchVisible) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    singleLine = true,
+                    placeholder = { Text("Search paid for, card, currency...") },
+                    leadingIcon = {
+                        Icon(imageVector = Icons.Outlined.Search, contentDescription = null)
+                    },
+                    trailingIcon = {
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { searchQuery = "" }) {
+                                Icon(imageVector = Icons.Outlined.Close, contentDescription = "Clear search")
+                            }
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 6.dp)
+                )
+            }
+
             if (showGraph) {
                 SpendGraphSection(
                     spends = spends,
                     today = today,
-                    currency = currency,
                     localCurrency = localCurrency,
-                    fxRates = fxRates,
                     zoneId = zoneId
                 )
             } else if (groups.isEmpty()) {
@@ -240,7 +296,11 @@ fun HistoryScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "No entries yet",
+                        text = if (searchVisible && searchQuery.isNotBlank()) {
+                            "No matching entries"
+                        } else {
+                            "No entries yet"
+                        },
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -270,9 +330,6 @@ fun HistoryScreen(
                         ) { spend ->
                             HistoryRow(
                                 spend = spend,
-                                currency = currency,
-                                localCurrency = localCurrency,
-                                fxRates = fxRates,
                                 timeText = DateTimeUtils.formatTime(spend.timestampMillis, zoneId),
                                 onClick = { editingSpend = spend }
                             )
@@ -297,7 +354,6 @@ fun HistoryScreen(
         ) {
             EditSpendSheetContent(
                 spend = target,
-                currency = currency,
                 onSave = { updated ->
                     onUpdateSpend(updated)
                     editingSpend = null
@@ -315,16 +371,26 @@ fun HistoryScreen(
 private fun SpendGraphSection(
     spends: List<SpendEntity>,
     today: LocalDate,
-    currency: AppCurrency,
     localCurrency: AppCurrency,
-    fxRates: FxRatesSnapshot,
     zoneId: ZoneId
 ) {
     var period by remember { mutableStateOf(ChartPeriod.DAY) }
-    val bars = remember(spends, today, period) {
+    val bars = remember(spends, today, period, localCurrency.code) {
         when (period) {
-            ChartPeriod.DAY -> SpendChartHelper.buildDailyBars(spends, today, daysCount = 14, zoneId = zoneId)
-            ChartPeriod.MONTH -> SpendChartHelper.buildMonthlyBars(spends, today, monthsCount = 6, zoneId = zoneId)
+            ChartPeriod.DAY -> SpendChartHelper.buildDailyBars(
+                spends = spends,
+                today = today,
+                daysCount = 14,
+                zoneId = zoneId,
+                localCurrencyCode = localCurrency.code
+            )
+            ChartPeriod.MONTH -> SpendChartHelper.buildMonthlyBars(
+                spends = spends,
+                today = today,
+                monthsCount = 6,
+                zoneId = zoneId,
+                localCurrencyCode = localCurrency.code
+            )
         }
     }
     var selectedIndex by remember(period, bars.size) {
@@ -382,40 +448,15 @@ private fun SpendGraphSection(
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = CurrencyFormatter.formatPaise(totalPaise, currency),
+            text = CurrencyFormatter.formatPaise(totalPaise, localCurrency),
             style = MaterialTheme.typography.headlineMedium,
             color = if (totalPaise > 0L) OneNumberTheme.colors.debit else MaterialTheme.colorScheme.onBackground
         )
-        val totalLocalEq = CurrencyConverter.formatLocalEquivalent(
-            amountPaise = totalPaise,
-            activeCurrency = currency,
-            localCurrency = localCurrency,
-            snapshot = fxRates
-        )
-        if (totalLocalEq != null) {
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = totalLocalEq,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
 
         if (selectedBar != null) {
             Spacer(modifier = Modifier.height(8.dp))
-            val selectedLocalEq = CurrencyConverter.formatLocalEquivalent(
-                amountPaise = selectedBar.amountPaise,
-                activeCurrency = currency,
-                localCurrency = localCurrency,
-                snapshot = fxRates
-            )
-            val selectedText = if (selectedLocalEq != null) {
-                "${selectedBar.fullLabel} · ${CurrencyFormatter.formatPaise(selectedBar.amountPaise, currency)} ($selectedLocalEq)"
-            } else {
-                "${selectedBar.fullLabel} · ${CurrencyFormatter.formatPaise(selectedBar.amountPaise, currency)}"
-            }
             Text(
-                text = selectedText,
+                text = "${selectedBar.fullLabel} · ${CurrencyFormatter.formatPaise(selectedBar.amountPaise, localCurrency)}",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -562,31 +603,27 @@ private fun SpendLineChart(
 @Composable
 private fun HistoryRow(
     spend: SpendEntity,
-    currency: AppCurrency,
-    localCurrency: AppCurrency,
-    fxRates: FxRatesSnapshot,
     timeText: String,
     onClick: () -> Unit
 ) {
     val isAddMoney = spend.entryType == EntryType.ADD_MONEY
+    val entryLocalCurrency = spend.effectiveLocalCurrency
     val title = if (isAddMoney) {
         "Money added · ${spend.paymentType.label}"
-    } else if (spend.category == SpendCategory.OTHER && spend.note.isNotBlank()) {
-        "Other (${spend.note}) · ${spend.paymentType.label}"
     } else {
-        "${spend.category.label} · ${spend.paymentType.label}"
+        "${spend.note.ifBlank { "Spend" }} · ${spend.paymentType.label}"
     }
     val amountText = if (isAddMoney) {
-        "+${CurrencyFormatter.formatPaise(spend.amountPaise, currency)}"
+        "+${CurrencyFormatter.formatPaise(spend.amountPaise, entryLocalCurrency)}"
     } else {
-        CurrencyFormatter.formatPaise(spend.amountPaise, currency)
+        CurrencyFormatter.formatPaise(spend.amountPaise, entryLocalCurrency)
     }
-    val localEquivalent = CurrencyConverter.formatLocalEquivalent(
-        amountPaise = spend.amountPaise,
-        activeCurrency = currency,
-        localCurrency = localCurrency,
-        snapshot = fxRates
-    )?.let { if (isAddMoney) "+$it" else it }
+    val foreignEntryLine = if (spend.hasDifferentEntryCurrency) {
+        val verb = if (isAddMoney) "Added" else "Paid"
+        "$verb ${CurrencyFormatter.formatPaise(spend.effectiveEntryAmountPaise, spend.effectiveEntryCurrency)} ${spend.effectiveEntryCurrency.code}"
+    } else {
+        null
+    }
 
     Row(
         modifier = Modifier
@@ -615,10 +652,10 @@ private fun HistoryRow(
                 style = MaterialTheme.typography.titleMedium,
                 color = if (isAddMoney) OneNumberTheme.colors.credit else OneNumberTheme.colors.debit
             )
-            if (localEquivalent != null) {
+            if (foreignEntryLine != null) {
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = localEquivalent,
+                    text = foreignEntryLine,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -630,11 +667,11 @@ private fun HistoryRow(
 @Composable
 private fun EditSpendSheetContent(
     spend: SpendEntity,
-    currency: AppCurrency,
     onSave: (SpendEntity) -> Unit,
     onDelete: () -> Unit
 ) {
     val isAddMoney = spend.entryType == EntryType.ADD_MONEY
+    val entryLocalCurrency = spend.effectiveLocalCurrency
     var amountText by remember(spend) {
         mutableStateOf(
             if (spend.amountPaise % 100L == 0L) {
@@ -645,8 +682,7 @@ private fun EditSpendSheetContent(
         )
     }
     var paymentType by remember(spend) { mutableStateOf(spend.paymentType) }
-    var category by remember(spend) { mutableStateOf(spend.category) }
-    var noteText by remember(spend) { mutableStateOf(spend.note) }
+    var paidForText by remember(spend) { mutableStateOf(spend.note) }
 
     val parsedPaise = parseRupeesToPaise(amountText)
     val canSave = parsedPaise != null && parsedPaise > 0L
@@ -675,8 +711,8 @@ private fun EditSpendSheetContent(
                     amountText = next
                 }
             },
-            prefix = { Text("${currency.symbol} ") },
-            label = { Text("Amount") },
+            prefix = { Text("${entryLocalCurrency.symbol} ") },
+            label = { Text("Amount (${entryLocalCurrency.code})") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             modifier = Modifier.fillMaxWidth()
@@ -726,56 +762,14 @@ private fun EditSpendSheetContent(
 
         if (!isAddMoney) {
             Spacer(modifier = Modifier.height(16.dp))
-
-            Text(
-                text = "Category",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+            OutlinedTextField(
+                value = paidForText,
+                onValueChange = { if (it.length <= 60) paidForText = it },
+                label = { Text("Paid for") },
+                placeholder = { Text("Coffee, groceries, cab... (optional)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
             )
-            Spacer(modifier = Modifier.height(8.dp))
-            val rows = listOf(
-                listOf(SpendCategory.FOOD, SpendCategory.TRAVEL),
-                listOf(SpendCategory.SHOPPING, SpendCategory.OTHER)
-            )
-            rows.forEachIndexed { idx, row ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    row.forEach { option ->
-                        val selected = category == option
-                        Surface(
-                            onClick = { category = option },
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
-                            border = if (selected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(44.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Text(
-                                    text = option.label,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
-                if (idx == 0) Spacer(modifier = Modifier.height(8.dp))
-            }
-
-            if (category == SpendCategory.OTHER) {
-                Spacer(modifier = Modifier.height(14.dp))
-                OutlinedTextField(
-                    value = noteText,
-                    onValueChange = { if (it.length <= 50) noteText = it },
-                    label = { Text("What was it for? (optional)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
         }
 
         Spacer(modifier = Modifier.height(24.dp))
@@ -797,12 +791,11 @@ private fun EditSpendSheetContent(
                 onClick = {
                     val paise = parsedPaise ?: return@Button
                     if (paise > 0L) {
-                        val cleanNote = if (!isAddMoney && category == SpendCategory.OTHER) noteText.trim() else ""
+                        val cleanNote = if (!isAddMoney) paidForText.trim() else ""
                         onSave(
                             spend.copy(
                                 amountPaise = paise,
                                 paymentType = paymentType,
-                                category = category,
                                 note = cleanNote
                             )
                         )
@@ -831,7 +824,9 @@ internal fun parseRupeesToPaise(input: String): Long? {
             .setScale(0, RoundingMode.HALF_UP)
             .longValueExact()
         if (paise > 0L) paise else null
-    } catch (_: Exception) {
+    } catch (_: NumberFormatException) {
+        null
+    } catch (_: ArithmeticException) {
         null
     }
 }

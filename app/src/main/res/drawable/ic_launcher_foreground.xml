@@ -4,8 +4,8 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Pure white minimal geometric "1" centered inside the 66dp adaptive safe zone -->
+    <!-- Pure white minimal geometric "T" centered inside the 66dp adaptive safe zone -->
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M43,41 L52,32 L59,32 L59,70 L66,70 L66,76 L42,76 L42,70 L50,70 L50,41 L46,45 Z" />
+        android:pathData="M34,34 H74 V42 H58 V76 H50 V42 H34 Z" />
 </vector>

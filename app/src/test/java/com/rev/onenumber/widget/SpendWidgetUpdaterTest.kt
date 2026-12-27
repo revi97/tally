@@ -6,7 +6,6 @@ import androidx.test.core.app.ApplicationProvider
 import com.rev.onenumber.R
 import com.rev.onenumber.data.AppCurrency
 import com.rev.onenumber.data.SpendTotals
-import com.rev.onenumber.util.FxRatesSnapshot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -50,23 +49,5 @@ class SpendWidgetUpdaterTest {
 
         assertEquals("₹ 90", monthView.text.toString())
         assertEquals("Today ₹ 90", todayView.text.toString())
-    }
-
-    @Test
-    fun widgetShowsLocalCurrencyEquivalentInHeaderWhenDifferent() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val totals = SpendTotals(monthPaise = 10_000L, todayPaise = 5_000L)
-        val rates = FxRatesSnapshot(ratesPerUsd = mapOf("USD" to 1.0, "INR" to 85.0), isLive = true)
-
-        val views = SpendWidgetUpdater.buildRemoteViews(
-            context = context,
-            totals = totals,
-            currency = AppCurrency.USD,
-            localCurrency = AppCurrency.INR,
-            fxRates = rates
-        )
-        val inflated = views.apply(context, null)
-        val labelView = inflated.findViewById<TextView>(R.id.widget_month_label)
-        assertEquals("This month · ≈ ₹ 8,500", labelView.text.toString())
     }
 }

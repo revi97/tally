@@ -89,21 +89,41 @@ class SpendRepositoryTest {
         private val items = MutableStateFlow<List<SpendEntity>>(emptyList())
         private var nextId = 1L
 
-        override fun observeSumSince(startMillis: Long, entryType: EntryType): Flow<Long> =
+        override fun observeSumSince(
+            startMillis: Long,
+            localCurrencyCode: String,
+            entryType: EntryType
+        ): Flow<Long> =
             items.map { list ->
-                list.filter { it.entryType == entryType && it.timestampMillis >= startMillis }
-                    .sumOf { it.amountPaise }
+                list.filter {
+                    it.entryType == entryType &&
+                        it.localCurrencyCode == localCurrencyCode &&
+                        it.timestampMillis >= startMillis
+                }.sumOf { it.amountPaise }
             }
 
-        override suspend fun getSumSince(startMillis: Long, entryType: EntryType): Long =
-            items.value.filter { it.entryType == entryType && it.timestampMillis >= startMillis }
-                .sumOf { it.amountPaise }
+        override suspend fun getSumSince(
+            startMillis: Long,
+            localCurrencyCode: String,
+            entryType: EntryType
+        ): Long =
+            items.value.filter {
+                it.entryType == entryType &&
+                    it.localCurrencyCode == localCurrencyCode &&
+                    it.timestampMillis >= startMillis
+            }.sumOf { it.amountPaise }
 
-        override fun observeTotalSum(entryType: EntryType): Flow<Long> =
-            items.map { list -> list.filter { it.entryType == entryType }.sumOf { it.amountPaise } }
+        override fun observeTotalSum(entryType: EntryType, localCurrencyCode: String): Flow<Long> =
+            items.map { list ->
+                list.filter {
+                    it.entryType == entryType && it.localCurrencyCode == localCurrencyCode
+                }.sumOf { it.amountPaise }
+            }
 
-        override suspend fun getTotalSum(entryType: EntryType): Long =
-            items.value.filter { it.entryType == entryType }.sumOf { it.amountPaise }
+        override suspend fun getTotalSum(entryType: EntryType, localCurrencyCode: String): Long =
+            items.value.filter {
+                it.entryType == entryType && it.localCurrencyCode == localCurrencyCode
+            }.sumOf { it.amountPaise }
 
         override fun observeAllNewestFirst(): Flow<List<SpendEntity>> =
             items.map { list -> list.sortedWith(compareByDescending<SpendEntity> { it.timestampMillis }.thenByDescending { it.id }) }

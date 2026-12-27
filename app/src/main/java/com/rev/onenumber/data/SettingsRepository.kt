@@ -23,6 +23,7 @@ interface AppSettings {
     val reminderEnabled: Flow<Boolean>
     val reminderTime: Flow<ReminderTime>
     val notificationPermissionAsked: Flow<Boolean>
+    val onboardingCompleted: Flow<Boolean>
     val securitySettings: Flow<SecuritySettings>
     val darkModeOverride: Flow<Boolean?>
     val currency: Flow<AppCurrency>
@@ -31,6 +32,7 @@ interface AppSettings {
     suspend fun setReminderEnabled(enabled: Boolean)
     suspend fun setReminderTime(hour: Int, minute: Int)
     suspend fun setNotificationPermissionAsked(asked: Boolean)
+    suspend fun setOnboardingCompleted(completed: Boolean)
     suspend fun getLastReminderPostedDate(): String?
     suspend fun setLastReminderPostedDate(date: String)
     suspend fun setPin(pin: String)
@@ -66,6 +68,10 @@ class SettingsRepository(
 
     override val notificationPermissionAsked: Flow<Boolean> = settingsMap.map { map ->
         map[KEY_NOTIFICATION_PERMISSION_ASKED]?.toBooleanStrictOrNull() ?: false
+    }
+
+    override val onboardingCompleted: Flow<Boolean> = settingsMap.map { map ->
+        map[KEY_ONBOARDING_COMPLETED]?.toBooleanStrictOrNull() ?: false
     }
 
     override val securitySettings: Flow<SecuritySettings> = settingsMap.map { map ->
@@ -119,6 +125,10 @@ class SettingsRepository(
 
     override suspend fun setNotificationPermissionAsked(asked: Boolean) {
         settingsDao.upsert(AppSettingEntity(KEY_NOTIFICATION_PERMISSION_ASKED, asked.toString()))
+    }
+
+    override suspend fun setOnboardingCompleted(completed: Boolean) {
+        settingsDao.upsert(AppSettingEntity(KEY_ONBOARDING_COMPLETED, completed.toString()))
     }
 
     override suspend fun getLastReminderPostedDate(): String? {
@@ -199,6 +209,7 @@ class SettingsRepository(
         const val KEY_REMINDER_HOUR = "daily_reminder_hour"
         const val KEY_REMINDER_MINUTE = "daily_reminder_minute"
         const val KEY_NOTIFICATION_PERMISSION_ASKED = "notification_permission_asked"
+        const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
         const val KEY_LAST_REMINDER_POSTED_DATE = "last_reminder_posted_date"
         const val KEY_PIN_HASH = "pin_hash"
         const val KEY_PIN_SALT = "pin_salt"

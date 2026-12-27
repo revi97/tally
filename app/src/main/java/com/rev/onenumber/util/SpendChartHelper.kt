@@ -23,12 +23,14 @@ object SpendChartHelper {
         spends: List<SpendEntity>,
         today: LocalDate,
         daysCount: Int = 14,
-        zoneId: ZoneId = ZoneId.systemDefault()
+        zoneId: ZoneId = ZoneId.systemDefault(),
+        localCurrencyCode: String? = null
     ): List<SpendBar> {
         val startDay = today.minusDays((daysCount - 1).toLong())
         val totalsByDay = HashMap<LocalDate, Long>()
         for (item in spends) {
             if (item.entryType != EntryType.SPEND) continue
+            if (localCurrencyCode != null && item.effectiveLocalCurrency.code != localCurrencyCode) continue
             val day = DateTimeUtils.localDateOf(item.timestampMillis, zoneId)
             if (!day.isBefore(startDay) && !day.isAfter(today)) {
                 totalsByDay[day] = (totalsByDay[day] ?: 0L) + item.amountPaise
@@ -48,13 +50,15 @@ object SpendChartHelper {
         spends: List<SpendEntity>,
         today: LocalDate,
         monthsCount: Int = 6,
-        zoneId: ZoneId = ZoneId.systemDefault()
+        zoneId: ZoneId = ZoneId.systemDefault(),
+        localCurrencyCode: String? = null
     ): List<SpendBar> {
         val currentMonth = YearMonth.from(today)
         val startMonth = currentMonth.minusMonths((monthsCount - 1).toLong())
         val totalsByMonth = HashMap<YearMonth, Long>()
         for (item in spends) {
             if (item.entryType != EntryType.SPEND) continue
+            if (localCurrencyCode != null && item.effectiveLocalCurrency.code != localCurrencyCode) continue
             val ym = YearMonth.from(DateTimeUtils.localDateOf(item.timestampMillis, zoneId))
             if (!ym.isBefore(startMonth) && !ym.isAfter(currentMonth)) {
                 totalsByMonth[ym] = (totalsByMonth[ym] ?: 0L) + item.amountPaise

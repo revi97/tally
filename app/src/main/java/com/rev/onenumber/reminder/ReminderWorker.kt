@@ -38,10 +38,10 @@ class ReminderWorker(
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Daily reminder",
+                "Daily spend check-in",
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
-                description = "Daily reminder to log your spends"
+                description = "Quiet daily nudge to log your spends"
             }
             manager.createNotificationChannel(channel)
         }
@@ -107,8 +107,8 @@ class ReminderWorker(
 
             val notification = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle("One Number")
-                .setContentText("Spent anything today?")
+                .setContentTitle("Tally")
+                .setContentText("Take a second to log today’s spends")
                 .setAutoCancel(true)
                 .setContentIntent(pendingIntent)
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)

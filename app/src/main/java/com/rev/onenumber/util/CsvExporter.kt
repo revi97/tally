@@ -2,7 +2,6 @@ package com.rev.onenumber.util
 
 import com.rev.onenumber.data.AppCurrency
 import com.rev.onenumber.data.EntryType
-import com.rev.onenumber.data.SpendCategory
 import com.rev.onenumber.data.SpendEntity
 import java.math.BigDecimal
 import java.time.Instant
@@ -20,17 +19,24 @@ object CsvExporter {
         zoneId: ZoneId = ZoneId.systemDefault()
     ): String {
         val sb = StringBuilder()
-        sb.appendLine("id,type,date,time,currency,amount,amount_minor,category,payment_type")
+        sb.appendLine(
+            "id,type,date,time,local_currency,local_amount,entry_currency,entry_amount,exchange_rate,paid_for,payment_type"
+        )
         for (spend in spends) {
             val zoned = Instant.ofEpochMilli(spend.timestampMillis).atZone(zoneId)
             val date = zoned.toLocalDate().format(dateFormatter)
             val time = zoned.toLocalTime().format(timeFormatter)
-            val amount = BigDecimal(spend.amountPaise).movePointLeft(2).toPlainString()
+            val localCode = spend.localCurrencyCode.ifBlank { currency.code }
+            val entryCode = spend.entryCurrencyCode.ifBlank { localCode }
+            val localAmount = BigDecimal(spend.amountPaise).movePointLeft(2).toPlainString()
+            val entryAmountPaise = if (spend.entryAmountPaise > 0L) spend.entryAmountPaise else spend.amountPaise
+            val entryAmount = BigDecimal(entryAmountPaise).movePointLeft(2).toPlainString()
+            val rate = spend.exchangeRateText.ifBlank { "1" }
             val typeLabel = if (spend.entryType == EntryType.ADD_MONEY) "add_money" else "spend"
-            val categoryLabel = when {
+            val paidForLabel = when {
                 spend.entryType == EntryType.ADD_MONEY -> "Money added"
-                spend.category == SpendCategory.OTHER && spend.note.isNotBlank() -> "Other (${spend.note})"
-                else -> spend.category.label
+                spend.note.isNotBlank() -> spend.note
+                else -> "Spend"
             }
             sb.append(spend.id)
                 .append(',')
@@ -40,13 +46,17 @@ object CsvExporter {
                 .append(',')
                 .append(time)
                 .append(',')
-                .append(currency.code)
+                .append(localCode)
                 .append(',')
-                .append(amount)
+                .append(localAmount)
                 .append(',')
-                .append(spend.amountPaise)
+                .append(entryCode)
                 .append(',')
-                .append(escapeCsv(categoryLabel))
+                .append(entryAmount)
+                .append(',')
+                .append(escapeCsv(rate))
+                .append(',')
+                .append(escapeCsv(paidForLabel))
                 .append(',')
                 .append(escapeCsv(spend.paymentType.label))
                 .append('\n')

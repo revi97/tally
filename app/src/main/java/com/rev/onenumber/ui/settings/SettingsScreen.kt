@@ -13,28 +13,21 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -42,7 +35,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -80,6 +72,7 @@ import com.rev.onenumber.data.SecuritySettings
 import com.rev.onenumber.data.SpendEntity
 import com.rev.onenumber.reminder.ReminderScheduler
 import com.rev.onenumber.reminder.ReminderWorker
+import com.rev.onenumber.ui.components.CurrencyPickerSheet
 import com.rev.onenumber.ui.lock.PinDotsRow
 import com.rev.onenumber.ui.lock.PinKeypad
 import com.rev.onenumber.ui.theme.OneNumberTheme
@@ -261,7 +254,7 @@ fun SettingsScreen(
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             val spends = onLoadSpendsForExport()
-            val wrote = CsvShareHelper.writeCsvToUri(context, uri, spends, currency)
+            val wrote = CsvShareHelper.writeCsvToUri(context, uri, spends, localCurrency)
             if (wrote) {
                 val noun = if (spends.size == 1) "entry" else "entries"
                 snackbarHostState.showSnackbar("Exported ${spends.size} $noun")
@@ -330,13 +323,13 @@ fun SettingsScreen(
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
                     Text(
-                        text = "Daily reminder at ${reminderTime.formatLabel()}",
+                        text = "Daily check-in at ${reminderTime.formatLabel()}",
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "“Spent anything today?”",
+                        text = "“Take a second to log today’s spends”",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -364,7 +357,7 @@ fun SettingsScreen(
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
                     Text(
-                        text = "Reminder time",
+                        text = "Check-in time",
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onBackground
                     )
@@ -377,7 +370,7 @@ fun SettingsScreen(
                 }
                 Icon(
                     imageVector = Icons.Outlined.Schedule,
-                    contentDescription = "Change reminder time",
+                    contentDescription = "Change check-in time",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -397,7 +390,7 @@ fun SettingsScreen(
                                 val posted = ReminderWorker.postReminderNotification(context)
                                 scope.launch {
                                     snackbarHostState.showSnackbar(
-                                        if (posted) "Test reminder sent" else "Could not post notification"
+                                        if (posted) "Sample reminder sent" else "Could not post notification"
                                     )
                                 }
                             }
@@ -405,7 +398,7 @@ fun SettingsScreen(
                         .padding(horizontal = 24.dp, vertical = 16.dp)
                 ) {
                     Text(
-                        text = "Send test reminder",
+                        text = "Send a sample reminder",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -433,13 +426,13 @@ fun SettingsScreen(
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 16.dp)) {
                     Text(
-                        text = "Notification permission",
+                        text = "Reminder alerts",
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = if (notificationsAllowed) "Allowed" else "Off · Tap to allow notifications",
+                        text = if (notificationsAllowed) "Allowed" else "Blocked · Tap to allow notifications",
                         style = MaterialTheme.typography.bodyMedium,
                         color = if (notificationsAllowed) {
                             OneNumberTheme.colors.credit
@@ -450,7 +443,7 @@ fun SettingsScreen(
                 }
                 Icon(
                     imageVector = Icons.Outlined.Notifications,
-                    contentDescription = "Notification permission",
+                    contentDescription = "Reminder alerts",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -460,7 +453,7 @@ fun SettingsScreen(
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
             )
 
-            // Export to CSV
+            // Export to Excel / CSV
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -477,7 +470,7 @@ fun SettingsScreen(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Save all entries to your phone",
+                    text = "Save Excel-ready CSV with both currencies",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -495,7 +488,7 @@ fun SettingsScreen(
                     .clickable {
                         scope.launch {
                             val spends = onLoadSpendsForExport()
-                            val shareIntent = CsvShareHelper.buildShareIntent(context, spends, currency)
+                            val shareIntent = CsvShareHelper.buildShareIntent(context, spends, localCurrency)
                             onSuppressNextLock()
                             runCatching { context.startActivity(shareIntent) }
                                 .onFailure { snackbarHostState.showSnackbar("No app available to share CSV") }
@@ -521,7 +514,7 @@ fun SettingsScreen(
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
             )
 
-            // Currency
+            // Adding currency (for Add spend / Add money)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -529,13 +522,13 @@ fun SettingsScreen(
                     .padding(horizontal = 24.dp, vertical = 20.dp)
             ) {
                 Text(
-                    text = "Currency",
+                    text = "Adding currency",
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "${currency.symbol} · ${currency.displayName} (${currency.code})",
+                    text = "Add spend & Add money · ${currency.symbol} ${currency.displayName} (${currency.code})",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -546,7 +539,7 @@ fun SettingsScreen(
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
             )
 
-            // Local currency (conversion target)
+            // Local currency (Home, totals, and History)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -554,13 +547,13 @@ fun SettingsScreen(
                     .padding(horizontal = 24.dp, vertical = 20.dp)
             ) {
                 Text(
-                    text = "Local currency",
+                    text = "Local currency (Home)",
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onBackground
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "${localCurrency.symbol} · ${localCurrency.displayName} (${localCurrency.code})",
+                    text = "Spent this month & History · ${localCurrency.symbol} ${localCurrency.displayName} (${localCurrency.code})",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -968,7 +961,11 @@ fun SettingsScreen(
     val pickerTarget = activeCurrencyPicker
     if (pickerTarget != null) {
         val selected = if (pickerTarget == CurrencyPickerTarget.LOCAL) localCurrency else currency
-        val sheetTitle = if (pickerTarget == CurrencyPickerTarget.LOCAL) "Local currency" else "Currency"
+        val sheetTitle = if (pickerTarget == CurrencyPickerTarget.LOCAL) {
+            "Local currency (Home)"
+        } else {
+            "Adding currency"
+        }
         CurrencyPickerSheet(
             title = sheetTitle,
             selectedCurrency = selected,
@@ -983,126 +980,5 @@ fun SettingsScreen(
             },
             onDismiss = { activeCurrencyPicker = null }
         )
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun CurrencyPickerSheet(
-    title: String,
-    selectedCurrency: AppCurrency,
-    priorityCodes: List<String>,
-    onSelect: (AppCurrency) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var searchQuery by remember { mutableStateOf("") }
-    val filteredCurrencies = remember(searchQuery, priorityCodes) {
-        AppCurrency.search(searchQuery, priorityCodes = priorityCodes)
-    }
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = MaterialTheme.colorScheme.surface
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.85f)
-                .imePadding()
-                .navigationBarsPadding()
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
-            )
-
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                singleLine = true,
-                placeholder = { Text("Search currency or code (USD, INR...)") },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Outlined.Search,
-                        contentDescription = null
-                    )
-                },
-                trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { searchQuery = "" }) {
-                            Icon(
-                                imageVector = Icons.Outlined.Close,
-                                contentDescription = "Clear search"
-                            )
-                        }
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 8.dp)
-            )
-
-            if (filteredCurrencies.isEmpty()) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Text(
-                        text = "No matching currency",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                ) {
-                    items(
-                        items = filteredCurrencies,
-                        key = { it.code }
-                    ) { option ->
-                        val selected = option.code == selectedCurrency.code
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onSelect(option) }
-                                .padding(horizontal = 24.dp, vertical = 14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                                Text(
-                                    text = "${option.symbol} · ${option.displayName}",
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onBackground
-                                )
-                                Text(
-                                    text = option.code,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            if (selected) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Check,
-                                    contentDescription = "Selected",
-                                    tint = MaterialTheme.colorScheme.onBackground
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
     }
 }
