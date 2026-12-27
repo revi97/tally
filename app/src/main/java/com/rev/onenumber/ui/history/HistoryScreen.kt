@@ -224,7 +224,7 @@ fun HistoryScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 4.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -264,7 +264,7 @@ fun HistoryScreen(
                                     searchVisible = true
                                 }
                             },
-                            modifier = Modifier.size(42.dp)
+                            modifier = Modifier.size(48.dp)
                         ) {
                             Icon(
                                 imageVector = if (searchVisible) Icons.Outlined.Close else Icons.Outlined.Search,
@@ -307,7 +307,7 @@ fun HistoryScreen(
                                 }
                             }
                         },
-                        modifier = Modifier.size(42.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.FileDownload,
@@ -318,7 +318,7 @@ fun HistoryScreen(
 
                     IconButton(
                         onClick = { showGraph = !showGraph },
-                        modifier = Modifier.size(42.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = if (showGraph) Icons.AutoMirrored.Outlined.FormatListBulleted else Icons.AutoMirrored.Outlined.ShowChart,
@@ -333,7 +333,7 @@ fun HistoryScreen(
 
                     IconButton(
                         onClick = onSettingsClick,
-                        modifier = Modifier.size(42.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Settings,
@@ -627,14 +627,14 @@ private fun SymbolControlPill(
 ) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         color = if (active) {
             MaterialTheme.colorScheme.primary
         } else {
             MaterialTheme.colorScheme.surfaceVariant
         },
         border = if (active) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.size(width = 50.dp, height = 40.dp)
+        modifier = Modifier.size(width = 54.dp, height = 48.dp)
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
@@ -1004,7 +1004,7 @@ private fun SpendGraphSection(
                     border = if (selected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier
                         .weight(1f)
-                        .height(44.dp)
+                        .height(48.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Text(
@@ -1326,7 +1326,7 @@ private fun EditSpendSheetContent(
                         border = if (selected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp)
+                            .height(48.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text(

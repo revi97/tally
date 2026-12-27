@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,8 +21,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -101,7 +104,10 @@ fun WelcomeScreen(
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onBackground
                 )
-                TextButton(onClick = onFinish) {
+                TextButton(
+                    onClick = onFinish,
+                    modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                ) {
                     Text(
                         text = "Skip",
                         style = MaterialTheme.typography.labelLarge,
@@ -113,7 +119,8 @@ fun WelcomeScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f),
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.Center
             ) {
                 when (stepIndex) {
@@ -257,7 +264,7 @@ fun WelcomeScreen(
                         shape = RoundedCornerShape(24.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = OneNumberTheme.colors.credit,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
+                            contentColor = OneNumberTheme.colors.onCredit
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -271,7 +278,10 @@ fun WelcomeScreen(
 
                     Spacer(modifier = Modifier.height(6.dp))
 
-                    TextButton(onClick = onFinish) {
+                    TextButton(
+                        onClick = onFinish,
+                        modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                    ) {
                         Text(
                             text = "Maybe later",
                             style = MaterialTheme.typography.bodyLarge,

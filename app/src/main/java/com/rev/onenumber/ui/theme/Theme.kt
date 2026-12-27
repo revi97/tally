@@ -17,18 +17,21 @@ import androidx.compose.ui.unit.sp
 @Immutable
 data class OneNumberSemanticColors(
     val credit: Color,
+    val onCredit: Color,
     val debit: Color,
     val isDark: Boolean
 )
 
 private val LightSemanticColors = OneNumberSemanticColors(
     credit = Color(0xFF196B40),
+    onCredit = Color(0xFFF6FAF7),
     debit = Color(0xFFA62821),
     isDark = false
 )
 
 private val DarkSemanticColors = OneNumberSemanticColors(
     credit = Color(0xFF5AD192),
+    onCredit = Color(0xFF062113),
     debit = Color(0xFFF28B82),
     isDark = true
 )

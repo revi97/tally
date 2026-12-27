@@ -179,6 +179,7 @@ class OneNumberUiFlowTest {
             composeRule.onNodeWithText("Local currency (Home)").performScrollTo().assertIsDisplayed()
             composeRule.onNodeWithText("PIN lock").performScrollTo().assertIsDisplayed()
             composeRule.onNodeWithText("Fingerprint unlock").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithText("Made by a person with ADHD").performScrollTo().assertIsDisplayed()
 
             // Back from Settings returns to History graph
             composeRule.onNodeWithContentDescription("Back").performClick()
