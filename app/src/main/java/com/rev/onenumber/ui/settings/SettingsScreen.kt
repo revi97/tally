@@ -54,6 +54,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -150,7 +151,9 @@ fun SettingsScreen(
     var activeCurrencyPicker by remember { mutableStateOf<CurrencyPickerTarget?>(null) }
     var showReminderTimePicker by remember { mutableStateOf(false) }
     var showNotificationSettingsDialog by remember { mutableStateOf(false) }
+    var channelOnlyBlockedInDialog by remember { mutableStateOf(false) }
     var enableReminderAfterPermission by remember { mutableStateOf(false) }
+    var pendingEnableReminderFromSettings by rememberSaveable { mutableStateOf(false) }
     var notificationsAllowed by remember {
         mutableStateOf(ReminderWorker.areNotificationsEnabled(context))
     }
@@ -158,16 +161,6 @@ fun SettingsScreen(
     var firstEntryPin by remember { mutableStateOf("") }
     var pinDigits by remember { mutableStateOf("") }
     var pinHint by remember { mutableStateOf("") }
-
-    DisposableEffect(lifecycleOwner, context) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                notificationsAllowed = ReminderWorker.areNotificationsEnabled(context)
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
 
     fun enableReminderAndNotify() {
         notificationsAllowed = ReminderWorker.areNotificationsEnabled(context)
@@ -184,12 +177,38 @@ fun SettingsScreen(
         }
     }
 
-    fun openAppNotificationSettings() {
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val nowAllowed = ReminderWorker.areNotificationsEnabled(context)
+                notificationsAllowed = nowAllowed
+                if (nowAllowed && pendingEnableReminderFromSettings) {
+                    pendingEnableReminderFromSettings = false
+                    enableReminderAndNotify()
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    fun openAppNotificationSettings(channelOnly: Boolean = false) {
         onSuppressNextLock()
-        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+        val channelIntent = if (channelOnly) {
+            Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                putExtra(Settings.EXTRA_CHANNEL_ID, ReminderWorker.CHANNEL_ID)
+            }
+        } else {
+            null
+        }
+        val appIntent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
             putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
         }
-        runCatching { context.startActivity(intent) }
+        if (channelIntent != null && runCatching { context.startActivity(channelIntent) }.isSuccess) {
+            return
+        }
+        runCatching { context.startActivity(appIntent) }
     }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
@@ -201,6 +220,7 @@ fun SettingsScreen(
         enableReminderAfterPermission = false
 
         if (nowAllowed) {
+            pendingEnableReminderFromSettings = false
             if (shouldEnableReminder) {
                 enableReminderAndNotify()
             } else {
@@ -211,6 +231,8 @@ fun SettingsScreen(
                 onSetReminderEnabled(false)
                 ReminderScheduler.cancel(context)
             }
+            pendingEnableReminderFromSettings = shouldEnableReminder
+            channelOnlyBlockedInDialog = ReminderWorker.isChannelBlocked(context)
             showNotificationSettingsDialog = true
         }
     }
@@ -220,6 +242,7 @@ fun SettingsScreen(
         if (ReminderWorker.areNotificationsEnabled(context)) {
             notificationsAllowed = true
             enableReminderAfterPermission = false
+            pendingEnableReminderFromSettings = false
             if (enableReminderOnGrant) {
                 enableReminderAndNotify()
             } else {
@@ -241,10 +264,14 @@ fun SettingsScreen(
                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             } else {
                 enableReminderAfterPermission = false
+                pendingEnableReminderFromSettings = enableReminderOnGrant
+                channelOnlyBlockedInDialog = false
                 showNotificationSettingsDialog = true
             }
         } else {
             enableReminderAfterPermission = false
+            pendingEnableReminderFromSettings = enableReminderOnGrant
+            channelOnlyBlockedInDialog = ReminderWorker.isChannelBlocked(context)
             showNotificationSettingsDialog = true
         }
     }
@@ -286,17 +313,19 @@ fun SettingsScreen(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Daily 9 PM reminder
+            // Daily reminder
+            val effectiveReminderChecked = reminderEnabled && notificationsAllowed
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .toggleable(
-                        value = reminderEnabled,
+                        value = effectiveReminderChecked,
                         role = Role.Switch,
                         onValueChange = { wantEnabled ->
                             if (wantEnabled) {
                                 requestNotificationPermission(enableReminderOnGrant = true)
                             } else {
+                                pendingEnableReminderFromSettings = false
                                 onSetReminderEnabled(false)
                                 ReminderScheduler.cancel(context)
                             }
@@ -314,14 +343,22 @@ fun SettingsScreen(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "“Take a second to log today’s spends”",
+                        text = if (reminderEnabled && !notificationsAllowed) {
+                            "Notifications blocked · Tap to allow"
+                        } else {
+                            "“Take a second to log today’s spends”"
+                        },
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (reminderEnabled && !notificationsAllowed) {
+                            OneNumberTheme.colors.debit
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
                     )
                 }
 
                 Switch(
-                    checked = reminderEnabled,
+                    checked = effectiveReminderChecked,
                     onCheckedChange = null,
                     colors = calmSwitchColors()
                 )
@@ -886,7 +923,10 @@ fun SettingsScreen(
 
     if (showNotificationSettingsDialog) {
         AlertDialog(
-            onDismissRequest = { showNotificationSettingsDialog = false },
+            onDismissRequest = {
+                showNotificationSettingsDialog = false
+                pendingEnableReminderFromSettings = false
+            },
             containerColor = MaterialTheme.colorScheme.surface,
             title = {
                 Text(
@@ -897,7 +937,11 @@ fun SettingsScreen(
             },
             text = {
                 Text(
-                    text = "Notifications are currently turned off for One Number. Open Android Settings and enable Notifications to receive daily reminders.",
+                    text = if (channelOnlyBlockedInDialog) {
+                        "The “Daily spend check-in” notification category is turned off for Tally. Turn it on in Notification Settings to receive daily check-in reminders."
+                    } else {
+                        "Notifications are currently turned off for Tally. Open Android Settings and enable Notifications to receive daily check-in reminders."
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -906,14 +950,19 @@ fun SettingsScreen(
                 TextButton(
                     onClick = {
                         showNotificationSettingsDialog = false
-                        openAppNotificationSettings()
+                        openAppNotificationSettings(channelOnly = channelOnlyBlockedInDialog)
                     }
                 ) {
                     Text("Open settings")
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showNotificationSettingsDialog = false }) {
+                TextButton(
+                    onClick = {
+                        showNotificationSettingsDialog = false
+                        pendingEnableReminderFromSettings = false
+                    }
+                ) {
                     Text("Cancel")
                 }
             }

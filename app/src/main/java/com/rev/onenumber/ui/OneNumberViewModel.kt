@@ -329,7 +329,7 @@ class OneNumberViewModel(
     }
 
     companion object {
-        private const val OPEN_RATE_DEBOUNCE_MS = 30_000L
+        private const val OPEN_RATE_DEBOUNCE_MS = 5 * 60_000L
     }
 
     class Factory(

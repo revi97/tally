@@ -20,16 +20,23 @@ import com.rev.onenumber.data.SpendTotals
 import com.rev.onenumber.util.CurrencyFormatter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 object SpendWidgetUpdater {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile
+    private var pendingRefreshJob: Job? = null
 
     fun refreshAllAsync(context: Context) {
         val appContext = context.applicationContext
-        scope.launch {
+        pendingRefreshJob?.cancel()
+        pendingRefreshJob = scope.launch {
+            // Coalesce burst edits/deletes into a single widget redraw.
+            delay(120L)
             refreshAll(appContext)
         }
     }

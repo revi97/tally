@@ -4,6 +4,7 @@ import com.rev.onenumber.util.CurrencyConverter
 import com.rev.onenumber.util.FxRatesSnapshot
 import com.rev.onenumber.util.PinHelper
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import org.json.JSONObject
 import java.util.Locale
@@ -54,63 +55,71 @@ class SettingsRepository(
         list.associate { it.key to it.value }
     }
 
-    override val reminderEnabled: Flow<Boolean> = settingsMap.map { map ->
-        map[KEY_REMINDER_ENABLED]?.toBooleanStrictOrNull() ?: false
-    }
+    override val reminderEnabled: Flow<Boolean> = settingsMap
+        .map { map -> map[KEY_REMINDER_ENABLED]?.toBooleanStrictOrNull() ?: false }
+        .distinctUntilChanged()
 
-    override val reminderTime: Flow<ReminderTime> = settingsMap.map { map ->
-        val hour = map[KEY_REMINDER_HOUR]?.toIntOrNull()?.takeIf { it in 0..23 }
-            ?: ReminderTime.DEFAULT_HOUR
-        val minute = map[KEY_REMINDER_MINUTE]?.toIntOrNull()?.takeIf { it in 0..59 }
-            ?: ReminderTime.DEFAULT_MINUTE
-        ReminderTime(hour = hour, minute = minute)
-    }
-
-    override val notificationPermissionAsked: Flow<Boolean> = settingsMap.map { map ->
-        map[KEY_NOTIFICATION_PERMISSION_ASKED]?.toBooleanStrictOrNull() ?: false
-    }
-
-    override val onboardingCompleted: Flow<Boolean> = settingsMap.map { map ->
-        map[KEY_ONBOARDING_COMPLETED]?.toBooleanStrictOrNull() ?: false
-    }
-
-    override val securitySettings: Flow<SecuritySettings> = settingsMap.map { map ->
-        val hasPin = !map[KEY_PIN_HASH].isNullOrEmpty() && !map[KEY_PIN_SALT].isNullOrEmpty()
-        val fp = map[KEY_FINGERPRINT_ENABLED]?.toBooleanStrictOrNull() ?: false
-        SecuritySettings(pinEnabled = hasPin, fingerprintEnabled = fp)
-    }
-
-    override val darkModeOverride: Flow<Boolean?> = settingsMap.map { map ->
-        map[KEY_DARK_MODE_OVERRIDE]?.toBooleanStrictOrNull()
-    }
-
-    override val currency: Flow<AppCurrency> = settingsMap.map { map ->
-        AppCurrency.fromCode(map[KEY_CURRENCY_CODE])
-    }
-
-    override val localCurrency: Flow<AppCurrency> = settingsMap.map { map ->
-        val savedCode = map[KEY_LOCAL_CURRENCY_CODE]
-        if (savedCode.isNullOrBlank()) detectLocalCurrency() else AppCurrency.fromCode(savedCode)
-    }
-
-    override val fxRates: Flow<FxRatesSnapshot> = settingsMap.map { map ->
-        val json = map[KEY_FX_RATES_JSON]
-        val updatedAt = map[KEY_FX_RATES_UPDATED_AT]?.toLongOrNull() ?: 0L
-        val parsed = if (json.isNullOrBlank()) emptyMap() else decodeRatesJson(json)
-        if (parsed.isEmpty()) {
-            FxRatesSnapshot(
-                ratesPerUsd = CurrencyConverter.BUNDLED_RATES_PER_USD,
-                updatedAtMillis = 0L,
-                isLive = false
-            )
-        } else {
-            FxRatesSnapshot(
-                ratesPerUsd = CurrencyConverter.BUNDLED_RATES_PER_USD + parsed,
-                updatedAtMillis = updatedAt,
-                isLive = updatedAt > 0L
-            )
+    override val reminderTime: Flow<ReminderTime> = settingsMap
+        .map { map ->
+            val hour = map[KEY_REMINDER_HOUR]?.toIntOrNull()?.takeIf { it in 0..23 }
+                ?: ReminderTime.DEFAULT_HOUR
+            val minute = map[KEY_REMINDER_MINUTE]?.toIntOrNull()?.takeIf { it in 0..59 }
+                ?: ReminderTime.DEFAULT_MINUTE
+            ReminderTime(hour = hour, minute = minute)
         }
-    }
+        .distinctUntilChanged()
+
+    override val notificationPermissionAsked: Flow<Boolean> = settingsMap
+        .map { map -> map[KEY_NOTIFICATION_PERMISSION_ASKED]?.toBooleanStrictOrNull() ?: false }
+        .distinctUntilChanged()
+
+    override val onboardingCompleted: Flow<Boolean> = settingsMap
+        .map { map -> map[KEY_ONBOARDING_COMPLETED]?.toBooleanStrictOrNull() ?: false }
+        .distinctUntilChanged()
+
+    override val securitySettings: Flow<SecuritySettings> = settingsMap
+        .map { map ->
+            val hasPin = !map[KEY_PIN_HASH].isNullOrEmpty() && !map[KEY_PIN_SALT].isNullOrEmpty()
+            val fp = map[KEY_FINGERPRINT_ENABLED]?.toBooleanStrictOrNull() ?: false
+            SecuritySettings(pinEnabled = hasPin, fingerprintEnabled = fp)
+        }
+        .distinctUntilChanged()
+
+    override val darkModeOverride: Flow<Boolean?> = settingsMap
+        .map { map -> map[KEY_DARK_MODE_OVERRIDE]?.toBooleanStrictOrNull() }
+        .distinctUntilChanged()
+
+    override val currency: Flow<AppCurrency> = settingsMap
+        .map { map -> AppCurrency.fromCode(map[KEY_CURRENCY_CODE]) }
+        .distinctUntilChanged()
+
+    override val localCurrency: Flow<AppCurrency> = settingsMap
+        .map { map ->
+            val savedCode = map[KEY_LOCAL_CURRENCY_CODE]
+            if (savedCode.isNullOrBlank()) detectLocalCurrency() else AppCurrency.fromCode(savedCode)
+        }
+        .distinctUntilChanged()
+
+    override val fxRates: Flow<FxRatesSnapshot> = settingsMap
+        .map { map -> map[KEY_FX_RATES_JSON] to map[KEY_FX_RATES_UPDATED_AT] }
+        .distinctUntilChanged()
+        .map { (json, rawUpdatedAt) ->
+            val updatedAt = rawUpdatedAt?.toLongOrNull() ?: 0L
+            val parsed = if (json.isNullOrBlank()) emptyMap() else decodeRatesJson(json)
+            if (parsed.isEmpty()) {
+                FxRatesSnapshot(
+                    ratesPerUsd = CurrencyConverter.BUNDLED_RATES_PER_USD,
+                    updatedAtMillis = 0L,
+                    isLive = false
+                )
+            } else {
+                FxRatesSnapshot(
+                    ratesPerUsd = CurrencyConverter.BUNDLED_RATES_PER_USD + parsed,
+                    updatedAtMillis = updatedAt,
+                    isLive = updatedAt > 0L
+                )
+            }
+        }
 
     override suspend fun setReminderEnabled(enabled: Boolean) {
         settingsDao.upsert(AppSettingEntity(KEY_REMINDER_ENABLED, enabled.toString()))
@@ -185,7 +194,6 @@ class SettingsRepository(
         }
         settingsDao.upsert(AppSettingEntity(KEY_FX_RATES_JSON, jsonObj.toString()))
         settingsDao.upsert(AppSettingEntity(KEY_FX_RATES_UPDATED_AT, updatedAtMillis.toString()))
-        onDisplaySettingChanged()
     }
 
     private fun decodeRatesJson(raw: String): Map<String, Double> {

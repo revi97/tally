@@ -71,8 +71,9 @@ class ExchangeRateService(
         private suspend fun defaultHttpGet(urlString: String): String = withContext(Dispatchers.IO) {
             val connection = (URL(urlString).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
-                connectTimeout = 8_000
-                readTimeout = 8_000
+                connectTimeout = 5_000
+                readTimeout = 5_000
+                useCaches = false
                 setRequestProperty("Accept", "application/json")
             }
             try {

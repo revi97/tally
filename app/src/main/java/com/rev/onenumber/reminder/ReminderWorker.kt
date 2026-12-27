@@ -31,7 +31,7 @@ class ReminderWorker(
     }
 
     companion object {
-        private const val CHANNEL_ID = "daily_reminder"
+        const val CHANNEL_ID = "daily_reminder"
         private const val NOTIFICATION_ID = 9001
 
         fun ensureChannel(context: Context) {
@@ -57,12 +57,21 @@ class ReminderWorker(
             }
         }
 
-        fun areNotificationsEnabled(context: Context): Boolean {
-            if (!hasPostNotificationPermission(context)) return false
-            if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
+        fun isAppNotificationsAllowed(context: Context): Boolean {
+            return hasPostNotificationPermission(context) &&
+                NotificationManagerCompat.from(context).areNotificationsEnabled()
+        }
+
+        fun isChannelBlocked(context: Context): Boolean {
+            if (!isAppNotificationsAllowed(context)) return false
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             val channel = manager.getNotificationChannel(CHANNEL_ID)
-            return channel == null || channel.importance != NotificationManager.IMPORTANCE_NONE
+            return channel != null && channel.importance == NotificationManager.IMPORTANCE_NONE
+        }
+
+        fun areNotificationsEnabled(context: Context): Boolean {
+            if (!isAppNotificationsAllowed(context)) return false
+            return !isChannelBlocked(context)
         }
 
         suspend fun postIfEnabledAndDue(

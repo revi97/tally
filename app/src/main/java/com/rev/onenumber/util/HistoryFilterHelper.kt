@@ -80,16 +80,17 @@ object HistoryFilterHelper {
         zoneId: ZoneId
     ): List<SpendEntity> {
         val cleanQuery = state.query.trim().lowercase(Locale.US)
+        val dateBounds = resolveDateBoundsMillis(
+            filter = state.dateFilter,
+            customStart = state.customStartDate,
+            customEnd = state.customEndDate,
+            today = today,
+            zoneId = zoneId
+        )
         val filtered = spends.filter { spend ->
             matchesQuery(spend, cleanQuery) &&
                 matchesPayment(spend, state.paymentFilter) &&
-                matchesDate(
-                    date = DateTimeUtils.localDateOf(spend.timestampMillis, zoneId),
-                    filter = state.dateFilter,
-                    customStart = state.customStartDate,
-                    customEnd = state.customEndDate,
-                    today = today
-                )
+                (dateBounds == null || spend.timestampMillis in dateBounds.first until dateBounds.second)
         }
         return sortEntries(filtered, state.sortOrder)
     }
@@ -141,35 +142,31 @@ object HistoryFilterHelper {
         return paymentFilter == null || spend.paymentType == paymentFilter
     }
 
-    private fun matchesDate(
-        date: LocalDate,
+    private fun resolveDateBoundsMillis(
         filter: HistoryDateFilter,
         customStart: LocalDate?,
         customEnd: LocalDate?,
-        today: LocalDate
-    ): Boolean {
-        return when (filter) {
-            HistoryDateFilter.ALL -> true
-            HistoryDateFilter.TODAY -> date == today
-            HistoryDateFilter.YESTERDAY -> date == today.minusDays(1)
-            HistoryDateFilter.LAST_7_DAYS -> {
-                val start = today.minusDays(6)
-                !date.isBefore(start) && !date.isAfter(today)
+        today: LocalDate,
+        zoneId: ZoneId
+    ): Pair<Long, Long>? {
+        val (startDay, endInclusiveDay) = when (filter) {
+            HistoryDateFilter.ALL -> return null
+            HistoryDateFilter.TODAY -> today to today
+            HistoryDateFilter.YESTERDAY -> {
+                val y = today.minusDays(1)
+                y to y
             }
-            HistoryDateFilter.THIS_MONTH -> {
-                date.year == today.year && date.month == today.month
-            }
-            HistoryDateFilter.LAST_30_DAYS -> {
-                val start = today.minusDays(29)
-                !date.isBefore(start) && !date.isAfter(today)
-            }
+            HistoryDateFilter.LAST_7_DAYS -> today.minusDays(6) to today
+            HistoryDateFilter.THIS_MONTH -> today.withDayOfMonth(1) to today.withDayOfMonth(today.lengthOfMonth())
+            HistoryDateFilter.LAST_30_DAYS -> today.minusDays(29) to today
             HistoryDateFilter.CUSTOM -> {
-                val start = customStart ?: return true
+                val start = customStart ?: return null
                 val end = customEnd ?: start
-                val normalizedStart = if (start.isAfter(end)) end else start
-                val normalizedEnd = if (start.isAfter(end)) start else end
-                !date.isBefore(normalizedStart) && !date.isAfter(normalizedEnd)
+                if (start.isAfter(end)) (end to start) else (start to end)
             }
         }
+        val startMs = startDay.atStartOfDay(zoneId).toInstant().toEpochMilli()
+        val endExclusiveMs = endInclusiveDay.plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli()
+        return startMs to endExclusiveMs
     }
 }

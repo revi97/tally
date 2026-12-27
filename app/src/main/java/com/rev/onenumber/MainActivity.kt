@@ -99,7 +99,6 @@ class MainActivity : FragmentActivity() {
 
             OneNumberTheme(darkTheme = isDarkTheme) {
                 val totals by viewModel.totals.collectAsStateWithLifecycle()
-                val allSpends by viewModel.allSpends.collectAsStateWithLifecycle()
                 val currentDate by viewModel.currentDate.collectAsStateWithLifecycle()
                 val reminderEnabled by viewModel.reminderEnabled.collectAsStateWithLifecycle()
                 val reminderTime by viewModel.reminderTime.collectAsStateWithLifecycle()
@@ -315,6 +314,7 @@ class MainActivity : FragmentActivity() {
                         }
 
                         Screen.HISTORY -> {
+                            val allSpends by viewModel.allSpends.collectAsStateWithLifecycle()
                             saveableStateHolder.SaveableStateProvider(Screen.HISTORY) {
                                 HistoryScreen(
                                     spends = allSpends,
