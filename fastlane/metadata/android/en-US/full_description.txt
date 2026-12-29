@@ -1,0 +1,10 @@
+Tally is a minimal, offline-first personal spend tracker built around one clear number: how much you spent this month.
+
+Features:
+* Monthly Focus: See your total spend this month right on the home screen, plus a minimal home-screen widget showing monthly and today totals.
+* Fast Entry: Log debit spends or credit/money-added entries with decimal input, payment method (Cash, UPI, Credit Card, Debit Card, or custom Other), and an optional "Paid for" note.
+* History & Line Graph: Browse grouped entries, search, filter by payment type or date range, sort by date or amount, and view daily or monthly spending trends on a line graph.
+* Two-Currency Simplicity: Pick an entry currency when logging spends abroad while keeping your monthly total and older spends unchanged in your local currency. Exchange rates are cached locally for offline use.
+* CSV Export & Import: Export your full transaction history (including both entry currency and local currency columns) to Downloads/Tally/, or import CSV backups with duplicate detection.
+* Privacy & Lock: All transactions stay locally on your device in an SQLite (Room) database—zero accounts, zero ads, zero trackers. Optional 4-digit PIN or biometric lock.
+* Calm Material 3 UI: Adaptive light and persistent dark themes, optional daily reminder at a custom time, and a concise welcome walkthrough on first launch.

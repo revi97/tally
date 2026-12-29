@@ -1,0 +1,1 @@
+Minimal spend tracker with home widget, offline totals, CSV backup & graph.

@@ -1,0 +1,2 @@
+* Disabled Google dependency metadata block in APK/AAB builds for reproducible F-Droid packaging
+* Added MIT license and F-Droid Fastlane metadata, screenshots, and icon
