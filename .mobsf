@@ -1,0 +1,5 @@
+# Tally sets targetSdk = 36 (>= 29) in app/build.gradle.kts and android:taskAffinity=""
+# on MainActivity, mitigating StrandHogg 2.0 at OS and task-affinity levels.
+# mobsfscan's static manifest check only parses Groovy `targetSdkVersion` and misses `.kts`.
+ignore-rules:
+  - android_task_hijacking2

@@ -64,10 +64,10 @@ jobs:
       - name: Run mobsfscan (SARIF & text summary)
         run: |
           set +e
-          mobsfscan app/src/main --sarif -o mobsfscan.sarif
+          mobsfscan app/src/main -c .mobsf --sarif -o mobsfscan.sarif
           SCAN_EXIT=$?
           echo "mobsfscan exit code: $SCAN_EXIT"
-          mobsfscan app/src/main || true
+          mobsfscan app/src/main -c .mobsf || true
           # Fail only if SARIF contains error-level findings
           python3 - <<'PY'
           import json
