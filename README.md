@@ -9,6 +9,7 @@
 [![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-1E1E1C?style=flat-square&logo=jetpackcompose&logoColor=white)](https://developer.android.com/compose)
 [![Storage](https://img.shields.io/badge/Storage-Room%20SQLite%202.7.2-34495E?style=flat-square&logo=sqlite&logoColor=white)](https://developer.android.com/training/data-storage/room)
 [![License](https://img.shields.io/badge/License-MIT-55534E?style=flat-square)](LICENSE)
+[![Android CI](https://github.com/revi97/tally/actions/workflows/android-ci.yml/badge.svg)](https://github.com/revi97/tally/actions/workflows/android-ci.yml)
 [![Download APK](https://img.shields.io/badge/Download-Signed%20Universal%20APK-196B40?style=flat-square)](https://github.com/revi97/tally/releases/latest)
 
 No bank logins, no ads, no accounts, and no visual noise. Log a spend in seconds, see your month at a glance, and keep everything locally on your phone.

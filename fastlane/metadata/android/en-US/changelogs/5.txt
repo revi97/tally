@@ -1,0 +1,4 @@
+* Tally v1.3.0 (Smart Pace Guardrail, Month-End Forecast, Opt-In GitHub Updates & CI Security Scanning)
+* Displays daily burn rate, month-end spend forecast, zero-spend streak, and optional monthly cap guardrail on Home, Settings & Widget
+* Added Settings -> App updates ("Check on open" daily toggle, release notes & APK download)
+* Added Android CI workflow with unit/UI tests, release lint, and MobSF / mobsfscan security scanning

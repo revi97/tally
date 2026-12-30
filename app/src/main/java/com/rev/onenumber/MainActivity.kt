@@ -67,7 +67,7 @@ class MainActivity : FragmentActivity() {
         runCatching {
             @Suppress("DEPRECATION")
             packageManager.getPackageInfo(packageName, 0).versionName
-        }.getOrNull().orEmpty().ifBlank { "1.2.0" }
+        }.getOrNull().orEmpty().ifBlank { "1.3.0" }
     }
 
     private val viewModel: OneNumberViewModel by viewModels {
