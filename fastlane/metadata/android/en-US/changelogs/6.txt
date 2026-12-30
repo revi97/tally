@@ -1,0 +1,2 @@
+* Version bump v1.3.1 (versionCode 6) for MainActivity StrandHogg 2.0 taskAffinity="" hardening
+* Clean Android CI (tests, release lint, release APK) + MobSF / mobsfscan SAST workflow passing

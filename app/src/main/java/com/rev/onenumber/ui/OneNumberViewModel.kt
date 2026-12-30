@@ -44,7 +44,7 @@ class OneNumberViewModel(
     private val exchangeRateService: ExchangeRateService = ExchangeRateService(),
     private val capturedDraftRepository: CapturedDraftRepository? = null,
     private val appUpdateService: AppUpdateService = AppUpdateService(),
-    private val currentVersionName: String = "1.3.0",
+    private val currentVersionName: String = "1.3.1",
     private val todayProvider: () -> LocalDate = { LocalDate.now() },
     private val nowMillisProvider: () -> Long = { System.currentTimeMillis() }
 ) : ViewModel() {
@@ -532,7 +532,7 @@ class OneNumberViewModel(
         private val exchangeRateService: ExchangeRateService = ExchangeRateService(),
         private val capturedDraftRepository: CapturedDraftRepository? = null,
         private val appUpdateService: AppUpdateService = AppUpdateService(),
-        private val currentVersionName: String = "1.3.0"
+        private val currentVersionName: String = "1.3.1"
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {

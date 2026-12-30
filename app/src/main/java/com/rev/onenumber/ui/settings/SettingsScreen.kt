@@ -153,7 +153,7 @@ fun SettingsScreen(
     securitySettings: SecuritySettings,
     autoCaptureEnabled: Boolean = false,
     monthlyCapPaise: Long = 0L,
-    currentVersionName: String = "1.3.0",
+    currentVersionName: String = "1.3.1",
     autoUpdateCheckEnabled: Boolean = false,
     availableUpdate: AppUpdateRelease? = null,
     isCheckingUpdate: Boolean = false,

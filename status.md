@@ -10,8 +10,9 @@ Tracking unique, offline-first features to differentiate **Tally** (`com.rev.one
 | --- | --- | --- | --- | --- |
 | 1 | **Offline UPI / Bank Notification Auto-Capture** | `BIND_NOTIFICATION_LISTENER_SERVICE` (opt-in) | **Released (`v1.1.0`)** | Local-only parser + Room `captured_drafts` + 1-tap Confirm/Edit/Dismiss (61/61 tests pass, 0 lint errors) |
 | 2 | **ADHD "24-Hour Cooldown / Saved-Instead" Drawer** | None | **Planned** | Log impulse buys on hold without touching monthly total; confirm after 24h or mark skipped |
-| 3 | **Smart Pace Guardrail & Month-End Forecast** | None | **Released (`v1.3.0`)** | Optional monthly cap, daily pace line, month-end forecast, zero-spend streak + widget guardrail (67/67 tests pass) |
+| 3 | **Smart Pace Guardrail & Month-End Forecast** | None | **Released (`v1.3.1`)** | Optional monthly cap, daily pace line, month-end forecast, zero-spend streak + widget guardrail (67/67 tests pass) |
 | 4 | **Local Encrypted Auto-Backup + 1-Tap Presets** | None (SAF folder picker) | **Planned** | Scheduled AES-GCM `.tally` backup + single-line smart parser & pinned quick-spend chips |
+| 5 | **Direct Bank / UPI SMS Reading & Inbox Scan** | `READ_SMS` (opt-in) | **Planned** | 100% offline scan of bank/UPI SMS messages (covers muted/cleared notifications & backfill) |
 
 ---
 
@@ -43,3 +44,12 @@ Tracking unique, offline-first features to differentiate **Tally** (`com.rev.one
 - **Scope:**
   - 2–3 user-pinned quick-spend preset chips + offline single-line smart parser (`"450 coffee upi"`) inside Add Spend.
   - Opt-in encrypted local auto-backup (AES-GCM passphrase) to a user-selected SAF directory.
+
+### 5. Direct Bank / UPI SMS Reading & Inbox Scan (Opt-In `READ_SMS`)
+- **Goal:** Capture bank/card/UPI transaction SMS directly from the Android SMS inbox—covering muted, dismissed, or historical messages that notification listeners miss.
+- **Scope:**
+  - Strictly opt-in runtime `READ_SMS` request with a clear on-device-only explanation inside Settings.
+  - Reuses `PaymentNotificationParser` completely offline to scan recent SMS sender IDs/bodies (ignoring OTPs, promos, and payment requests) and stages matches into `captured_drafts` with deduplication against both `captured_drafts` and already-saved `spends`.
+  - Optional `"Scan past 30 days SMS"` manual action inside Settings for quick backfill on a new phone.
+- **Distribution Note (F-Droid / Play Protect):** `READ_SMS` is heavily restricted by Google Play and scrutinized on Android sideloads; keep it strictly opt-in with zero network transmission of SMS data.
+
