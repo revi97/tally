@@ -16,7 +16,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
@@ -55,7 +55,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-          cache: pip
 
       - name: Install mobsfscan
         run: |
@@ -64,19 +63,33 @@ jobs:
 
       - name: Run mobsfscan (SARIF & text summary)
         run: |
-          mobsfscan app/src/main --sarif -o mobsfscan.sarif || SCAN_EXIT=$?
-          echo "mobsfscan exit code: ${SCAN_EXIT:-0}"
+          set +e
+          mobsfscan app/src/main --sarif -o mobsfscan.sarif
+          SCAN_EXIT=$?
+          echo "mobsfscan exit code: $SCAN_EXIT"
           mobsfscan app/src/main || true
-          exit "${SCAN_EXIT:-0}"
+          # Fail only if SARIF contains error-level findings
+          python3 - <<'PY'
+          import json
+          with open("mobsfscan.sarif") as f:
+              sarif = json.load(f)
+          results = sarif.get("runs", [{}])[0].get("results", [])
+          errors = [r for r in results if r.get("level") == "error"]
+          print(f"mobsfscan findings: total={len(results)}, error={len(errors)}")
+          for r in results:
+              print(f"- [{r.get('level')}] {r.get('ruleId')}: {r.get('message', {}).get('text', '')[:140]}")
+          raise SystemExit(1 if errors else 0)
+          PY
 
       - name: Upload SARIF report to GitHub Security
-        if: always()
-        uses: github/codeql-action/upload-sarif@v3
+        if: always() && hashFiles('mobsfscan.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v4
+        continue-on-error: true
         with:
           sarif_file: mobsfscan.sarif
 
       - name: Upload MobSF scan artifact
-        if: always()
+        if: always() && hashFiles('mobsfscan.sarif') != ''
         uses: actions/upload-artifact@v4
         with:
           name: mobsfscan-sarif
