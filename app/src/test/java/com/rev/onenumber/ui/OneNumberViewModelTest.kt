@@ -192,6 +192,7 @@ class OneNumberViewModelTest {
         private val selectedCurrency = MutableStateFlow(AppCurrency.INR)
         private val selectedLocalCurrency = MutableStateFlow(AppCurrency.INR)
         private val fxRatesFlow = MutableStateFlow(FxRatesSnapshot())
+        private val autoCaptureFlow = MutableStateFlow(false)
         private var storedPin: String? = null
         private var lastReminderPostedDate: String? = null
 
@@ -204,6 +205,7 @@ class OneNumberViewModelTest {
         override val currency: Flow<AppCurrency> = selectedCurrency
         override val localCurrency: Flow<AppCurrency> = selectedLocalCurrency
         override val fxRates: Flow<FxRatesSnapshot> = fxRatesFlow
+        override val autoCaptureEnabled: Flow<Boolean> = autoCaptureFlow
 
         override suspend fun setReminderEnabled(enabled: Boolean) {
             reminder.value = enabled
@@ -261,6 +263,10 @@ class OneNumberViewModelTest {
                 updatedAtMillis = updatedAtMillis,
                 isLive = true
             )
+        }
+
+        override suspend fun setAutoCaptureEnabled(enabled: Boolean) {
+            autoCaptureFlow.value = enabled
         }
     }
 

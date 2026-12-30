@@ -1,0 +1,3 @@
+* Added opt-in offline UPI, bank SMS, and card notification auto-capture staging drafts for 1-tap Confirm, Edit, or Dismiss on Home
+* Added Notification Access control inside Settings (100% local on-device parsing)
+* Added Room DB v6 migration (captured_drafts) and 10 unit/UI tests (61 total passing)

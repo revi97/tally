@@ -30,6 +30,7 @@ interface AppSettings {
     val currency: Flow<AppCurrency>
     val localCurrency: Flow<AppCurrency>
     val fxRates: Flow<FxRatesSnapshot>
+    val autoCaptureEnabled: Flow<Boolean>
     suspend fun setReminderEnabled(enabled: Boolean)
     suspend fun setReminderTime(hour: Int, minute: Int)
     suspend fun setNotificationPermissionAsked(asked: Boolean)
@@ -44,6 +45,7 @@ interface AppSettings {
     suspend fun setCurrency(currency: AppCurrency)
     suspend fun setLocalCurrency(currency: AppCurrency)
     suspend fun saveFxRates(ratesPerUsd: Map<String, Double>, updatedAtMillis: Long)
+    suspend fun setAutoCaptureEnabled(enabled: Boolean)
 }
 
 class SettingsRepository(
@@ -121,6 +123,10 @@ class SettingsRepository(
             }
         }
 
+    override val autoCaptureEnabled: Flow<Boolean> = settingsMap
+        .map { map -> map[KEY_AUTO_CAPTURE_ENABLED]?.toBooleanStrictOrNull() ?: false }
+        .distinctUntilChanged()
+
     override suspend fun setReminderEnabled(enabled: Boolean) {
         settingsDao.upsert(AppSettingEntity(KEY_REMINDER_ENABLED, enabled.toString()))
     }
@@ -196,6 +202,10 @@ class SettingsRepository(
         settingsDao.upsert(AppSettingEntity(KEY_FX_RATES_UPDATED_AT, updatedAtMillis.toString()))
     }
 
+    override suspend fun setAutoCaptureEnabled(enabled: Boolean) {
+        settingsDao.upsert(AppSettingEntity(KEY_AUTO_CAPTURE_ENABLED, enabled.toString()))
+    }
+
     private fun decodeRatesJson(raw: String): Map<String, Double> {
         return runCatching {
             val obj = JSONObject(raw)
@@ -227,5 +237,6 @@ class SettingsRepository(
         const val KEY_LOCAL_CURRENCY_CODE = "local_currency_code"
         const val KEY_FX_RATES_JSON = "fx_rates_json"
         const val KEY_FX_RATES_UPDATED_AT = "fx_rates_updated_at"
+        const val KEY_AUTO_CAPTURE_ENABLED = "auto_capture_enabled"
     }
 }

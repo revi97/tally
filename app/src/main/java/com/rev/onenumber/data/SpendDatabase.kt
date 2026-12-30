@@ -10,14 +10,15 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [SpendEntity::class, AppSettingEntity::class],
-    version = 5,
+    entities = [SpendEntity::class, AppSettingEntity::class, CapturedDraftEntity::class],
+    version = 6,
     exportSchema = true
 )
 @TypeConverters(SpendConverters::class)
 abstract class SpendDatabase : RoomDatabase() {
     abstract fun spendDao(): SpendDao
     abstract fun settingsDao(): SettingsDao
+    abstract fun capturedDraftDao(): CapturedDraftDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -49,6 +50,25 @@ abstract class SpendDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `captured_drafts` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`amountPaise` INTEGER NOT NULL, " +
+                        "`currencyCode` TEXT NOT NULL DEFAULT 'INR', " +
+                        "`entryType` TEXT NOT NULL, " +
+                        "`paymentType` TEXT NOT NULL, " +
+                        "`merchantNote` TEXT NOT NULL, " +
+                        "`sourceLabel` TEXT NOT NULL, " +
+                        "`fingerprint` TEXT NOT NULL, " +
+                        "`timestampMillis` INTEGER NOT NULL)"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_captured_drafts_timestampMillis` ON `captured_drafts` (`timestampMillis`)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_captured_drafts_fingerprint` ON `captured_drafts` (`fingerprint`)")
+            }
+        }
+
         @Volatile
         private var instance: SpendDatabase? = null
 
@@ -59,7 +79,7 @@ abstract class SpendDatabase : RoomDatabase() {
                     SpendDatabase::class.java,
                     "one_number.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .build()
                     .also { instance = it }
             }

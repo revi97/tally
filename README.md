@@ -8,6 +8,7 @@
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.2.10-55534E?style=flat-square&logo=kotlin&logoColor=white)](https://kotlinlang.org)
 [![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-1E1E1C?style=flat-square&logo=jetpackcompose&logoColor=white)](https://developer.android.com/compose)
 [![Storage](https://img.shields.io/badge/Storage-Room%20SQLite%202.7.2-34495E?style=flat-square&logo=sqlite&logoColor=white)](https://developer.android.com/training/data-storage/room)
+[![License](https://img.shields.io/badge/License-MIT-55534E?style=flat-square)](LICENSE)
 [![Download APK](https://img.shields.io/badge/Download-Signed%20Universal%20APK-196B40?style=flat-square)](https://github.com/revi97/tally/releases/latest)
 
 No bank logins, no ads, no accounts, and no visual noise. Log a spend in seconds, see your month at a glance, and keep everything locally on your phone.
@@ -51,10 +52,13 @@ No bank logins, no ads, no accounts, and no visual noise. Log a spend in seconds
       <sub><b>Settings</b></sub>
     </td>
     <td align="center">
-      <sub><b>All screenshots captured directly from Tally running on Pixel 8 (API 37).</b></sub>
+      <img src="docs/screenshots/08-auto-capture.png" width="210" alt="Offline Auto-Capture" /><br/>
+      <sub><b>Auto-Capture Drafts</b></sub>
     </td>
   </tr>
 </table>
+
+<p align="center"><sub>Screenshots captured directly from Tally running on Pixel 8 (API 37).</sub></p>
 
 ---
 
@@ -66,6 +70,9 @@ No bank logins, no ads, no accounts, and no visual noise. Log a spend in seconds
 - **Fast Logging Under 5 Seconds**
   - Custom numeric keypad with decimal `.` support and long-press clear.
   - Quick payment chips (**UPI**, **Cash**, **Debit card**, **Credit card**), optional **Paid for** note, and a 5-second **Undo** bar after saving.
+- **Opt-In Offline Auto-Capture**
+  - Optional Android Notification Access reader that parses incoming UPI, bank SMS, and card payment alerts **100% locally on-device** (zero network upload).
+  - Deduplicates repeated alerts and stages pending drafts directly on **Home** for 1-tap **Confirm**, **Edit** (opens pre-filled entry without altering your adding currency), or **Dismiss** (plus **All (N)** batch drawer when multiple wait).
 - **Two Clear Currencies**
   - **Local currency (Home)**: Used for Home totals, History, Spend graph, and the Home Screen widget. Changing it never modifies previously saved entries.
   - **Adding currency**: Used strictly on **Add spend** and **Add money** with a quick top-bar switcher and live converted preview before saving.
@@ -96,25 +103,31 @@ Download the signed universal APK (`arm64-v8a`, `armeabi-v7a`, `x86`, `x86_64`) 
 | Layer | Implementation |
 | --- | --- |
 | **UI** | Kotlin (`2.2.10`), Jetpack Compose (BOM `2025.02.00`), Material 3 |
-| **Database** | Room SQLite (`2.7.2`, schema v5 with migrations `1→2→3→4→5` & indexed queries) |
-| **Background & Alerts** | `WorkManager` (`2.10.0`) + `AlarmManager` + `NotificationCompat` |
+| **Database** | Room SQLite (`2.7.2`, schema v6 with migrations `1→2→3→4→5→6` & indexed queries) |
+| **Background & Alerts** | `WorkManager` (`2.10.0`) + `AlarmManager` + `NotificationListenerService` + `NotificationCompat` |
 | **Security** | Salted SHA-256 PIN verification + Android `BiometricPrompt` (`1.1.0`) |
-| **Testing** | JUnit 4, Kotlin Coroutines Test, Robolectric (`4.18.1`), Compose UI Test (`51` tests) |
+| **Testing** | JUnit 4, Kotlin Coroutines Test, Robolectric (`4.18.1`), Compose UI Test (`61` tests) |
 
 ```text
 app/src/main/java/com/rev/onenumber/
 ├── MainActivity.kt                  # App root, lifecycle FX refresh, lock & onboarding routing
 ├── OneNumberApp.kt                  # Lazy DB, repositories, and widget refresh hooks
+├── capture/
+│   ├── PaymentNotificationParser.kt # Offline UPI/SMS/card alert parser + SHA-256 dedup key
+│   ├── PaymentNotificationListenerService.kt # Opt-in local NotificationListenerService
+│   └── NotificationAccessHelper.kt  # Android Notification Access check & settings launcher
 ├── data/
-│   ├── SpendDatabase.kt             # Room v5 database and migrations 1..5
+│   ├── SpendDatabase.kt             # Room v6 database and migrations 1..6
 │   ├── SpendDao.kt / SpendEntity.kt # Indexed spend & add-money persistence + snapshots
+│   ├── CapturedDraftEntity.kt       # Staged auto-capture drafts + deduplication index
+│   ├── CapturedDraftRepository.kt   # Confirm-to-ledger, dismiss, and 30-day pruning
 │   ├── SettingsRepository.kt        # Distinct settings flows persisted in SQLite
 │   └── ExchangeRateService.kt       # Live USD FX fetcher with cached offline fallback
 ├── ui/
-│   ├── home/HomeScreen.kt           # Main monthly/today/balance view + dark mode toggle
-│   ├── add/AddSpendScreen.kt        # Decimal keypad, quick currency pill, payment & Paid for
+│   ├── home/HomeScreen.kt           # Monthly/today/balance view + captured draft card & sheet
+│   ├── add/AddSpendScreen.kt        # Decimal keypad, currency pill, prefill edit & Paid for
 │   ├── history/HistoryScreen.kt     # Grouped list, symbol filters, custom range, line graph
-│   ├── settings/SettingsScreen.kt   # Grouped cards: Reminders, Currencies, CSV Backup, App Lock
+│   ├── settings/SettingsScreen.kt   # Reminders, Auto-capture, Currencies, CSV Backup, App Lock
 │   ├── welcome/WelcomeScreen.kt     # Minimal 3-step onboarding with Skip
 │   ├── lock/LockScreen.kt           # PIN keypad & biometric prompt
 │   └── theme/Theme.kt               # Calm Material 3 light & dark color schemes

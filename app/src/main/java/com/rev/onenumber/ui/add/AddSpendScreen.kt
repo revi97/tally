@@ -65,16 +65,22 @@ fun AddSpendScreen(
     localCurrency: AppCurrency = currency,
     fxRates: FxRatesSnapshot = FxRatesSnapshot(),
     isAddMoney: Boolean = false,
+    initialAmountPaise: Long = 0L,
+    initialPaymentType: PaymentType = PaymentType.UPI,
+    initialPaidFor: String = "",
+    prefillKey: Long = 0L,
     onBack: () -> Unit,
     onSettingsClick: () -> Unit,
     onSelectAddingCurrency: (AppCurrency) -> Unit = {},
     onSaveSpend: (amountPaise: Long, paymentType: PaymentType, paidFor: String) -> Unit,
     onSaveMoney: (amountPaise: Long, paymentType: PaymentType) -> Unit = { _, _ -> }
 ) {
-    var rawDigits by remember(isAddMoney) { mutableStateOf("") }
-    var selectedPaymentType by remember(isAddMoney) { mutableStateOf(PaymentType.UPI) }
-    var paidForText by remember(isAddMoney) { mutableStateOf("") }
-    var isSaving by remember(isAddMoney) { mutableStateOf(false) }
+    var rawDigits by remember(isAddMoney, prefillKey) {
+        mutableStateOf(AmountInputHelper.fromPaise(initialAmountPaise))
+    }
+    var selectedPaymentType by remember(isAddMoney, prefillKey) { mutableStateOf(initialPaymentType) }
+    var paidForText by remember(isAddMoney, prefillKey) { mutableStateOf(initialPaidFor.take(60)) }
+    var isSaving by remember(isAddMoney, prefillKey) { mutableStateOf(false) }
     var showAddingCurrencyPicker by remember { mutableStateOf(false) }
 
     val amountPaise = AmountInputHelper.toPaise(rawDigits)

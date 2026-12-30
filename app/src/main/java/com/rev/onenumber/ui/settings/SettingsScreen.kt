@@ -81,6 +81,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.rev.onenumber.capture.NotificationAccessHelper
 import com.rev.onenumber.data.AppCurrency
 import com.rev.onenumber.data.ReminderTime
 import com.rev.onenumber.data.SecuritySettings
@@ -144,10 +145,12 @@ fun SettingsScreen(
     fxRates: FxRatesSnapshot = FxRatesSnapshot(),
     isRefreshingRates: Boolean = false,
     securitySettings: SecuritySettings,
+    autoCaptureEnabled: Boolean = false,
     onBack: () -> Unit,
     onSetReminderEnabled: (Boolean) -> Unit,
     onSetReminderTime: (Int, Int) -> Unit = { _, _ -> },
     onMarkNotificationPermissionAsked: () -> Unit = {},
+    onSetAutoCaptureEnabled: (Boolean) -> Unit = {},
     onSetCurrency: (AppCurrency) -> Unit,
     onSetLocalCurrency: (AppCurrency) -> Unit = {},
     onRefreshRates: suspend () -> Boolean = { false },
@@ -175,6 +178,11 @@ fun SettingsScreen(
     var notificationsAllowed by remember {
         mutableStateOf(ReminderWorker.areNotificationsEnabled(context))
     }
+    var notificationAccessGranted by remember {
+        mutableStateOf(NotificationAccessHelper.hasNotificationAccess(context))
+    }
+    var showAutoCaptureAccessDialog by remember { mutableStateOf(false) }
+    var pendingEnableAutoCaptureFromSettings by rememberSaveable { mutableStateOf(false) }
     var activePinFlow by remember { mutableStateOf<PinFlowMode?>(null) }
     var firstEntryPin by remember { mutableStateOf("") }
     var pinDigits by remember { mutableStateOf("") }
@@ -203,6 +211,15 @@ fun SettingsScreen(
                 if (nowAllowed && pendingEnableReminderFromSettings) {
                     pendingEnableReminderFromSettings = false
                     enableReminderAndNotify()
+                }
+                val nowAccessGranted = NotificationAccessHelper.hasNotificationAccess(context)
+                notificationAccessGranted = nowAccessGranted
+                if (nowAccessGranted && pendingEnableAutoCaptureFromSettings) {
+                    pendingEnableAutoCaptureFromSettings = false
+                    onSetAutoCaptureEnabled(true)
+                    scope.launch {
+                        snackbarHostState.showSnackbar("Offline auto-capture enabled")
+                    }
                 }
             }
         }
@@ -536,6 +553,97 @@ fun SettingsScreen(
                                 }
                             }
                         }
+                    }
+                }
+
+                // 1b. Auto-capture Card (opt-in offline UPI/bank alert staging)
+                val effectiveAutoCaptureChecked = autoCaptureEnabled && notificationAccessGranted
+                SettingsCard {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 18.dp, end = 14.dp, top = 14.dp, bottom = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Auto-capture",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Surface(
+                            onClick = {
+                                if (notificationAccessGranted) {
+                                    onSuppressNextLock()
+                                    runCatching {
+                                        context.startActivity(NotificationAccessHelper.buildNotificationAccessIntent())
+                                    }
+                                } else {
+                                    showAutoCaptureAccessDialog = true
+                                }
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (notificationAccessGranted) {
+                                OneNumberTheme.colors.credit.copy(alpha = 0.12f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant
+                            }
+                        ) {
+                            Text(
+                                text = if (notificationAccessGranted) "Access on" else "Off · Allow",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (notificationAccessGranted) {
+                                    OneNumberTheme.colors.credit
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .toggleable(
+                                value = effectiveAutoCaptureChecked,
+                                role = Role.Switch,
+                                onValueChange = { wantEnabled ->
+                                    if (!wantEnabled) {
+                                        pendingEnableAutoCaptureFromSettings = false
+                                        onSetAutoCaptureEnabled(false)
+                                    } else if (NotificationAccessHelper.hasNotificationAccess(context)) {
+                                        notificationAccessGranted = true
+                                        onSetAutoCaptureEnabled(true)
+                                    } else {
+                                        pendingEnableAutoCaptureFromSettings = true
+                                        showAutoCaptureAccessDialog = true
+                                    }
+                                }
+                            )
+                            .padding(horizontal = 18.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = "Read payment alerts",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "100% offline · Stages UPI, bank & card drafts on Home",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        Switch(
+                            checked = effectiveAutoCaptureChecked,
+                            onCheckedChange = null,
+                            colors = calmSwitchColors()
+                        )
                     }
                 }
 
@@ -1050,6 +1158,54 @@ fun SettingsScreen(
                     onClick = {
                         showNotificationSettingsDialog = false
                         pendingEnableReminderFromSettings = false
+                    }
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (showAutoCaptureAccessDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                showAutoCaptureAccessDialog = false
+                pendingEnableAutoCaptureFromSettings = false
+            },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = {
+                Text(
+                    text = "Allow notification access",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+            },
+            text = {
+                Text(
+                    text = "Tally reads payment and bank notifications 100% offline on this device to stage quick drafts for your confirmation. No notification content ever leaves your phone.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showAutoCaptureAccessDialog = false
+                        pendingEnableAutoCaptureFromSettings = true
+                        onSuppressNextLock()
+                        runCatching {
+                            context.startActivity(NotificationAccessHelper.buildNotificationAccessIntent())
+                        }
+                    }
+                ) {
+                    Text("Open settings")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showAutoCaptureAccessDialog = false
+                        pendingEnableAutoCaptureFromSettings = false
                     }
                 ) {
                     Text("Cancel")

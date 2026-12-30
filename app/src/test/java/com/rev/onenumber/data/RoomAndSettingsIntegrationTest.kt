@@ -155,7 +155,8 @@ class RoomAndSettingsIntegrationTest {
                 SpendDatabase.MIGRATION_1_2,
                 SpendDatabase.MIGRATION_2_3,
                 SpendDatabase.MIGRATION_3_4,
-                SpendDatabase.MIGRATION_4_5
+                SpendDatabase.MIGRATION_4_5,
+                SpendDatabase.MIGRATION_5_6
             )
             .allowMainThreadQueries()
             .build()

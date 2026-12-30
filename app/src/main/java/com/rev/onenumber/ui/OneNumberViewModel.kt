@@ -7,7 +7,10 @@ import androidx.lifecycle.viewModelScope
 import com.rev.onenumber.Screen
 import com.rev.onenumber.data.AppCurrency
 import com.rev.onenumber.data.AppSettings
+import com.rev.onenumber.data.CapturedDraftEntity
+import com.rev.onenumber.data.CapturedDraftRepository
 import com.rev.onenumber.data.DarkModeState
+import com.rev.onenumber.data.EntryType
 import com.rev.onenumber.data.ExchangeRateService
 import com.rev.onenumber.data.PaymentType
 import com.rev.onenumber.data.ReminderTime
@@ -22,6 +25,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -31,6 +35,7 @@ class OneNumberViewModel(
     private val spendRepository: SpendRepository,
     private val settingsRepository: AppSettings,
     private val exchangeRateService: ExchangeRateService = ExchangeRateService(),
+    private val capturedDraftRepository: CapturedDraftRepository? = null,
     private val todayProvider: () -> LocalDate = { LocalDate.now() },
     private val nowMillisProvider: () -> Long = { System.currentTimeMillis() }
 ) : ViewModel() {
@@ -127,6 +132,25 @@ class OneNumberViewModel(
             initialValue = FxRatesSnapshot()
         )
 
+    val autoCaptureEnabled: StateFlow<Boolean> = settingsRepository
+        .autoCaptureEnabled
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = false
+        )
+
+    val pendingDrafts: StateFlow<List<CapturedDraftEntity>> =
+        (capturedDraftRepository?.observePendingDrafts() ?: flowOf(emptyList()))
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5_000),
+                initialValue = emptyList()
+            )
+
+    private val _activeDraftForEdit = MutableStateFlow<CapturedDraftEntity?>(null)
+    val activeDraftForEdit: StateFlow<CapturedDraftEntity?> = _activeDraftForEdit.asStateFlow()
+
     private val _isRefreshingRates = MutableStateFlow(false)
     val isRefreshingRates: StateFlow<Boolean> = _isRefreshingRates.asStateFlow()
 
@@ -156,11 +180,15 @@ class OneNumberViewModel(
 
     fun navigateBack() {
         if (backStack.size > 1) {
-            backStack.removeAt(backStack.lastIndex)
+            val popped = backStack.removeAt(backStack.lastIndex)
+            if (popped == Screen.ADD_SPEND || popped == Screen.ADD_MONEY) {
+                _activeDraftForEdit.value = null
+            }
         }
     }
 
     fun resetToHome() {
+        _activeDraftForEdit.value = null
         backStack.clear()
         backStack.add(Screen.HOME)
     }
@@ -195,32 +223,83 @@ class OneNumberViewModel(
         amountPaise: Long,
         paymentType: PaymentType,
         note: String = "",
-        category: SpendCategory = SpendCategory.OTHER
+        category: SpendCategory = SpendCategory.OTHER,
+        entryCurrencyOverride: AppCurrency? = null,
+        draftIdToConsume: Long? = null
     ): Long {
         refreshDate()
-        return spendRepository.addSpend(
+        val id = spendRepository.addSpend(
             amountPaise = amountPaise,
             category = category,
             paymentType = paymentType,
             note = note,
-            entryCurrency = currency.value,
+            entryCurrency = entryCurrencyOverride ?: currency.value,
+            localCurrency = localCurrency.value,
+            fxRates = fxRates.value
+        )
+        if (draftIdToConsume != null) {
+            capturedDraftRepository?.dismissDraft(draftIdToConsume)
+            _activeDraftForEdit.value = null
+        }
+        return id
+    }
+
+    suspend fun addMoney(
+        amountPaise: Long,
+        paymentType: PaymentType,
+        entryCurrencyOverride: AppCurrency? = null,
+        draftIdToConsume: Long? = null
+    ): Long {
+        refreshDate()
+        val id = spendRepository.addMoney(
+            amountPaise = amountPaise,
+            paymentType = paymentType,
+            entryCurrency = entryCurrencyOverride ?: currency.value,
+            localCurrency = localCurrency.value,
+            fxRates = fxRates.value
+        )
+        if (draftIdToConsume != null) {
+            capturedDraftRepository?.dismissDraft(draftIdToConsume)
+            _activeDraftForEdit.value = null
+        }
+        return id
+    }
+
+    fun setAutoCaptureEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setAutoCaptureEnabled(enabled)
+        }
+    }
+
+    suspend fun confirmCapturedDraft(draft: CapturedDraftEntity): Long? {
+        val repo = capturedDraftRepository ?: return null
+        refreshDate()
+        return repo.confirmDraft(
+            draft = draft,
+            spendRepository = spendRepository,
             localCurrency = localCurrency.value,
             fxRates = fxRates.value
         )
     }
 
-    suspend fun addMoney(
-        amountPaise: Long,
-        paymentType: PaymentType
-    ): Long {
-        refreshDate()
-        return spendRepository.addMoney(
-            amountPaise = amountPaise,
-            paymentType = paymentType,
-            entryCurrency = currency.value,
-            localCurrency = localCurrency.value,
-            fxRates = fxRates.value
-        )
+    fun dismissCapturedDraft(id: Long) {
+        viewModelScope.launch {
+            capturedDraftRepository?.dismissDraft(id)
+        }
+    }
+
+    fun dismissAllCapturedDrafts() {
+        viewModelScope.launch {
+            capturedDraftRepository?.dismissAll()
+        }
+    }
+
+    fun startEditingDraft(draft: CapturedDraftEntity) {
+        _activeDraftForEdit.value = draft
+        val target = if (draft.entryType == EntryType.ADD_MONEY) Screen.ADD_MONEY else Screen.ADD_SPEND
+        if (backStack.lastOrNull() != target) {
+            backStack.add(target)
+        }
     }
 
     fun updateSpend(spend: SpendEntity) {
@@ -339,14 +418,16 @@ class OneNumberViewModel(
     class Factory(
         private val spendRepository: SpendRepository,
         private val settingsRepository: AppSettings,
-        private val exchangeRateService: ExchangeRateService = ExchangeRateService()
+        private val exchangeRateService: ExchangeRateService = ExchangeRateService(),
+        private val capturedDraftRepository: CapturedDraftRepository? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             return OneNumberViewModel(
                 spendRepository = spendRepository,
                 settingsRepository = settingsRepository,
-                exchangeRateService = exchangeRateService
+                exchangeRateService = exchangeRateService,
+                capturedDraftRepository = capturedDraftRepository
             ) as T
         }
     }

@@ -1,6 +1,7 @@
 package com.rev.onenumber
 
 import android.app.Application
+import com.rev.onenumber.data.CapturedDraftRepository
 import com.rev.onenumber.data.ExchangeRateService
 import com.rev.onenumber.data.SettingsRepository
 import com.rev.onenumber.data.SpendDatabase
@@ -15,6 +16,9 @@ class OneNumberApp : Application() {
             spendDao = database.spendDao(),
             onDataChanged = { SpendWidgetUpdater.refreshAllAsync(this) }
         )
+    }
+    val capturedDraftRepository: CapturedDraftRepository by lazy {
+        CapturedDraftRepository(database.capturedDraftDao())
     }
     val settingsRepository: SettingsRepository by lazy {
         SettingsRepository(

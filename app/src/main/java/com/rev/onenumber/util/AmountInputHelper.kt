@@ -43,4 +43,16 @@ object AmountInputHelper {
                 .longValueExact()
         }.getOrDefault(0L)
     }
+
+    fun fromPaise(paise: Long): String {
+        if (paise <= 0L) return ""
+        val whole = paise / 100L
+        val cents = paise % 100L
+        return if (cents == 0L) {
+            whole.toString()
+        } else {
+            val trimmed = cents.toString().padStart(2, '0').trimEnd('0')
+            "$whole.$trimmed"
+        }
+    }
 }

@@ -31,6 +31,8 @@ import androidx.compose.ui.Modifier
 import androidx.core.view.WindowCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.rev.onenumber.data.EntryType
+import com.rev.onenumber.data.PaymentType
 import com.rev.onenumber.reminder.ReminderWorker
 import com.rev.onenumber.ui.OneNumberViewModel
 import com.rev.onenumber.ui.add.AddSpendScreen
@@ -63,7 +65,12 @@ class MainActivity : FragmentActivity() {
 
     private val viewModel: OneNumberViewModel by viewModels {
         val app = application as OneNumberApp
-        OneNumberViewModel.Factory(app.spendRepository, app.settingsRepository, app.exchangeRateService)
+        OneNumberViewModel.Factory(
+            spendRepository = app.spendRepository,
+            settingsRepository = app.settingsRepository,
+            exchangeRateService = app.exchangeRateService,
+            capturedDraftRepository = app.capturedDraftRepository
+        )
     }
 
     private var pendingStartScreen by mutableStateOf<Screen?>(null)
@@ -107,10 +114,34 @@ class MainActivity : FragmentActivity() {
                 val localCurrency by viewModel.localCurrency.collectAsStateWithLifecycle()
                 val fxRates by viewModel.fxRates.collectAsStateWithLifecycle()
                 val isRefreshingRates by viewModel.isRefreshingRates.collectAsStateWithLifecycle()
+                val autoCaptureEnabled by viewModel.autoCaptureEnabled.collectAsStateWithLifecycle()
+                val pendingDrafts by viewModel.pendingDrafts.collectAsStateWithLifecycle()
+                val activeDraftForEdit by viewModel.activeDraftForEdit.collectAsStateWithLifecycle()
                 val snackbarHostState = remember { SnackbarHostState() }
                 val scope = rememberCoroutineScope()
                 val saveableStateHolder = rememberSaveableStateHolder()
                 var undoDismissJob by remember { mutableStateOf<Job?>(null) }
+
+                fun showUndoSnackbar(message: String, savedId: Long) {
+                    scope.launch {
+                        undoDismissJob?.cancel()
+                        snackbarHostState.currentSnackbarData?.dismiss()
+                        val timeoutJob = launch {
+                            delay(5_000L)
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                        }
+                        undoDismissJob = timeoutJob
+                        val result = snackbarHostState.showSnackbar(
+                            message = message,
+                            actionLabel = "Undo",
+                            duration = SnackbarDuration.Indefinite
+                        )
+                        timeoutJob.cancel()
+                        if (result == SnackbarResult.ActionPerformed) {
+                            viewModel.deleteSpend(savedId)
+                        }
+                    }
+                }
                 val startupNotificationPermissionLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.RequestPermission()
                 ) { granted ->
@@ -206,6 +237,32 @@ class MainActivity : FragmentActivity() {
                                 localCurrency = localCurrency,
                                 isDarkTheme = isDarkTheme,
                                 snackbarHostState = snackbarHostState,
+                                pendingDrafts = pendingDrafts,
+                                onConfirmDraft = { draft ->
+                                    scope.launch {
+                                        val entryCurrency = draft.effectiveCurrency
+                                        val targetLocal = localCurrency
+                                        val convertedPaise = CurrencyConverter.convertPaise(
+                                            amountPaise = draft.amountPaise,
+                                            from = entryCurrency,
+                                            to = targetLocal,
+                                            snapshot = fxRates
+                                        ) ?: draft.amountPaise
+                                        val savedId = viewModel.confirmCapturedDraft(draft) ?: return@launch
+                                        val label = if (draft.entryType == EntryType.ADD_MONEY) {
+                                            "balance"
+                                        } else {
+                                            draft.merchantNote.ifBlank { "Spend" }
+                                        }
+                                        showUndoSnackbar(
+                                            message = "Added ${CurrencyFormatter.formatPaise(convertedPaise, targetLocal)} · $label",
+                                            savedId = savedId
+                                        )
+                                    }
+                                },
+                                onEditDraft = viewModel::startEditingDraft,
+                                onDismissDraft = viewModel::dismissCapturedDraft,
+                                onDismissAllDrafts = viewModel::dismissAllCapturedDrafts,
                                 onToggleDarkMode = { viewModel.setDarkMode(!isDarkTheme) },
                                 onAddSpendClick = { viewModel.navigateTo(Screen.ADD_SPEND) },
                                 onAddMoneyClick = { viewModel.navigateTo(Screen.ADD_MONEY) },
@@ -215,17 +272,32 @@ class MainActivity : FragmentActivity() {
                         }
 
                         Screen.ADD_SPEND -> {
+                            val editingDraft = activeDraftForEdit?.takeIf { it.entryType == EntryType.SPEND }
+                            var draftCurrencyOverride by remember(editingDraft?.id) {
+                                mutableStateOf(editingDraft?.effectiveCurrency)
+                            }
+                            val effectiveEntryCurrency = draftCurrencyOverride ?: currency
                             AddSpendScreen(
-                                currency = currency,
+                                currency = effectiveEntryCurrency,
                                 localCurrency = localCurrency,
                                 fxRates = fxRates,
                                 isAddMoney = false,
+                                initialAmountPaise = editingDraft?.amountPaise ?: 0L,
+                                initialPaymentType = editingDraft?.paymentType ?: PaymentType.UPI,
+                                initialPaidFor = editingDraft?.merchantNote ?: "",
+                                prefillKey = editingDraft?.id ?: 0L,
                                 onBack = { viewModel.navigateBack() },
                                 onSettingsClick = { viewModel.navigateTo(Screen.SETTINGS) },
-                                onSelectAddingCurrency = viewModel::setCurrency,
+                                onSelectAddingCurrency = { chosen ->
+                                    if (editingDraft != null) {
+                                        draftCurrencyOverride = chosen
+                                    } else {
+                                        viewModel.setCurrency(chosen)
+                                    }
+                                },
                                 onSaveSpend = { amountPaise, paymentType, paidFor ->
                                     scope.launch {
-                                        val entryCurrency = currency
+                                        val entryCurrency = effectiveEntryCurrency
                                         val targetLocal = localCurrency
                                         val rates = fxRates
                                         val savedPaise = CurrencyConverter.convertPaise(
@@ -237,46 +309,48 @@ class MainActivity : FragmentActivity() {
                                         val savedId = viewModel.addSpend(
                                             amountPaise = amountPaise,
                                             paymentType = paymentType,
-                                            note = paidFor
+                                            note = paidFor,
+                                            entryCurrencyOverride = editingDraft?.let { entryCurrency },
+                                            draftIdToConsume = editingDraft?.id
                                         )
                                         viewModel.resetToHome()
-
-                                        undoDismissJob?.cancel()
-                                        snackbarHostState.currentSnackbarData?.dismiss()
-                                        val timeoutJob = launch {
-                                            delay(5_000L)
-                                            snackbarHostState.currentSnackbarData?.dismiss()
-                                        }
-                                        undoDismissJob = timeoutJob
-
                                         val label = paidFor.ifBlank { "Spend" }
-                                        val result = snackbarHostState.showSnackbar(
+                                        showUndoSnackbar(
                                             message = "Added ${CurrencyFormatter.formatPaise(savedPaise, targetLocal)} · $label",
-                                            actionLabel = "Undo",
-                                            duration = SnackbarDuration.Indefinite
+                                            savedId = savedId
                                         )
-                                        timeoutJob.cancel()
-                                        if (result == SnackbarResult.ActionPerformed) {
-                                            viewModel.deleteSpend(savedId)
-                                        }
                                     }
                                 }
                             )
                         }
 
                         Screen.ADD_MONEY -> {
+                            val editingDraft = activeDraftForEdit?.takeIf { it.entryType == EntryType.ADD_MONEY }
+                            var draftCurrencyOverride by remember(editingDraft?.id) {
+                                mutableStateOf(editingDraft?.effectiveCurrency)
+                            }
+                            val effectiveEntryCurrency = draftCurrencyOverride ?: currency
                             AddSpendScreen(
-                                currency = currency,
+                                currency = effectiveEntryCurrency,
                                 localCurrency = localCurrency,
                                 fxRates = fxRates,
                                 isAddMoney = true,
+                                initialAmountPaise = editingDraft?.amountPaise ?: 0L,
+                                initialPaymentType = editingDraft?.paymentType ?: PaymentType.UPI,
+                                prefillKey = editingDraft?.id ?: 0L,
                                 onBack = { viewModel.navigateBack() },
                                 onSettingsClick = { viewModel.navigateTo(Screen.SETTINGS) },
-                                onSelectAddingCurrency = viewModel::setCurrency,
+                                onSelectAddingCurrency = { chosen ->
+                                    if (editingDraft != null) {
+                                        draftCurrencyOverride = chosen
+                                    } else {
+                                        viewModel.setCurrency(chosen)
+                                    }
+                                },
                                 onSaveSpend = { _, _, _ -> },
                                 onSaveMoney = { amountPaise, paymentType ->
                                     scope.launch {
-                                        val entryCurrency = currency
+                                        val entryCurrency = effectiveEntryCurrency
                                         val targetLocal = localCurrency
                                         val rates = fxRates
                                         val savedPaise = CurrencyConverter.convertPaise(
@@ -287,27 +361,15 @@ class MainActivity : FragmentActivity() {
                                         ) ?: amountPaise
                                         val savedId = viewModel.addMoney(
                                             amountPaise = amountPaise,
-                                            paymentType = paymentType
+                                            paymentType = paymentType,
+                                            entryCurrencyOverride = editingDraft?.let { entryCurrency },
+                                            draftIdToConsume = editingDraft?.id
                                         )
                                         viewModel.resetToHome()
-
-                                        undoDismissJob?.cancel()
-                                        snackbarHostState.currentSnackbarData?.dismiss()
-                                        val timeoutJob = launch {
-                                            delay(5_000L)
-                                            snackbarHostState.currentSnackbarData?.dismiss()
-                                        }
-                                        undoDismissJob = timeoutJob
-
-                                        val result = snackbarHostState.showSnackbar(
+                                        showUndoSnackbar(
                                             message = "Added ${CurrencyFormatter.formatPaise(savedPaise, targetLocal)} to balance",
-                                            actionLabel = "Undo",
-                                            duration = SnackbarDuration.Indefinite
+                                            savedId = savedId
                                         )
-                                        timeoutJob.cancel()
-                                        if (result == SnackbarResult.ActionPerformed) {
-                                            viewModel.deleteSpend(savedId)
-                                        }
                                     }
                                 }
                             )
@@ -339,10 +401,12 @@ class MainActivity : FragmentActivity() {
                                 fxRates = fxRates,
                                 isRefreshingRates = isRefreshingRates,
                                 securitySettings = currentSecurity,
+                                autoCaptureEnabled = autoCaptureEnabled,
                                 onBack = { viewModel.navigateBack() },
                                 onSetReminderEnabled = viewModel::setReminderEnabled,
                                 onSetReminderTime = viewModel::setReminderTime,
                                 onMarkNotificationPermissionAsked = viewModel::markNotificationPermissionAsked,
+                                onSetAutoCaptureEnabled = viewModel::setAutoCaptureEnabled,
                                 onSetCurrency = viewModel::setCurrency,
                                 onSetLocalCurrency = viewModel::setLocalCurrency,
                                 onRefreshRates = viewModel::refreshExchangeRatesNow,

@@ -7,4 +7,5 @@
     <string name="widget_add_symbol">+</string>
     <string name="widget_zero_amount">₹ 0</string>
     <string name="widget_zero_today">Today ₹ 0</string>
+    <string name="auto_capture_service_label">Tally Auto-Capture</string>
 </resources>
