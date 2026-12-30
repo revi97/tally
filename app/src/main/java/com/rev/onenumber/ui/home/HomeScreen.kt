@@ -1,6 +1,7 @@
 package com.rev.onenumber.ui.home
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -59,9 +60,13 @@ import com.rev.onenumber.data.AppCurrency
 import com.rev.onenumber.data.CapturedDraftEntity
 import com.rev.onenumber.data.EntryType
 import com.rev.onenumber.data.SpendTotals
+import com.rev.onenumber.ui.components.MonthlyCapDialog
 import com.rev.onenumber.ui.theme.OneNumberTheme
 import com.rev.onenumber.util.CurrencyFormatter
 import com.rev.onenumber.util.DateTimeUtils
+import com.rev.onenumber.util.PaceGuardrailStatus
+import com.rev.onenumber.util.SmartPaceCalculator
+import com.rev.onenumber.util.SmartPaceSummary
 import java.time.ZoneId
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -72,6 +77,8 @@ fun HomeScreen(
     isDarkTheme: Boolean,
     snackbarHostState: SnackbarHostState,
     pendingDrafts: List<CapturedDraftEntity> = emptyList(),
+    paceSummary: SmartPaceSummary? = null,
+    onSetMonthlyCap: (Long) -> Unit = {},
     onConfirmDraft: (CapturedDraftEntity) -> Unit = {},
     onEditDraft: (CapturedDraftEntity) -> Unit = {},
     onDismissDraft: (Long) -> Unit = {},
@@ -85,6 +92,7 @@ fun HomeScreen(
     val creditColor = OneNumberTheme.colors.credit
     val debitColor = OneNumberTheme.colors.debit
     var showDraftsSheet by remember { mutableStateOf(false) }
+    var showCapDialog by remember { mutableStateOf(false) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -183,6 +191,30 @@ fun HomeScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             textAlign = TextAlign.Center
                         )
+                    }
+
+                    if (paceSummary != null && paceSummary.shouldShow) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        val paceColor = when (paceSummary.status) {
+                            PaceGuardrailStatus.ON_TRACK -> creditColor
+                            PaceGuardrailStatus.OVER_CAP -> debitColor
+                            PaceGuardrailStatus.NEAR_LIMIT, PaceGuardrailStatus.NO_CAP ->
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier
+                                .clickable { showCapDialog = true }
+                        ) {
+                            Text(
+                                text = SmartPaceCalculator.formatHomeLine(paceSummary, localCurrency),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = paceColor,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
                     }
                 }
 
@@ -311,6 +343,15 @@ fun HomeScreen(
                 }
             }
         }
+    }
+
+    if (showCapDialog) {
+        MonthlyCapDialog(
+            currentCapPaise = paceSummary?.monthlyCapPaise ?: 0L,
+            localCurrency = localCurrency,
+            onSave = onSetMonthlyCap,
+            onDismiss = { showCapDialog = false }
+        )
     }
 }
 

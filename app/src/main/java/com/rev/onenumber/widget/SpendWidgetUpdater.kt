@@ -18,6 +18,8 @@ import com.rev.onenumber.data.SpendDatabase
 import com.rev.onenumber.data.SpendRepository
 import com.rev.onenumber.data.SpendTotals
 import com.rev.onenumber.util.CurrencyFormatter
+import com.rev.onenumber.util.PaceGuardrailStatus
+import com.rev.onenumber.util.SmartPaceCalculator
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -25,6 +27,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import java.time.LocalDate
 
 object SpendWidgetUpdater {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -51,15 +54,18 @@ object SpendWidgetUpdater {
         val db = SpendDatabase.getInstance(context)
         val settingsRepo = SettingsRepository(db.settingsDao())
         val localCurrency = settingsRepo.localCurrency.first()
+        val monthlyCapPaise = settingsRepo.monthlyCapPaise.first()
         val totals = SpendRepository(db.spendDao()).getTotalsOnce(localCurrency = localCurrency)
-        val views = buildRemoteViews(context, totals, localCurrency)
+        val views = buildRemoteViews(context, totals, localCurrency, monthlyCapPaise = monthlyCapPaise)
         manager.updateAppWidget(ids, views)
     }
 
     internal fun buildRemoteViews(
         context: Context,
         totals: SpendTotals,
-        currency: AppCurrency
+        currency: AppCurrency,
+        monthlyCapPaise: Long = 0L,
+        today: LocalDate = LocalDate.now()
     ): RemoteViews {
         val homeIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -108,6 +114,31 @@ object SpendWidgetUpdater {
                     length,
                     Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
                 )
+            } else if (monthlyCapPaise > 0L) {
+                val pace = SmartPaceCalculator.calculate(
+                    monthPaise = totals.monthPaise,
+                    monthlyCapPaise = monthlyCapPaise,
+                    spends = emptyList(),
+                    today = today,
+                    localCurrency = currency
+                )
+                val guardrailLabel = SmartPaceCalculator.formatWidgetGuardrail(pace, currency)
+                if (guardrailLabel != null) {
+                    append(" · ")
+                    val capStart = length
+                    append(guardrailLabel)
+                    val capColor = when (pace.status) {
+                        PaceGuardrailStatus.ON_TRACK -> creditColor
+                        PaceGuardrailStatus.OVER_CAP -> debitColor
+                        PaceGuardrailStatus.NEAR_LIMIT, PaceGuardrailStatus.NO_CAP -> secondaryColor
+                    }
+                    setSpan(
+                        ForegroundColorSpan(capColor),
+                        capStart,
+                        length,
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                    )
+                }
             }
         }
 

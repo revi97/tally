@@ -31,6 +31,9 @@ interface AppSettings {
     val localCurrency: Flow<AppCurrency>
     val fxRates: Flow<FxRatesSnapshot>
     val autoCaptureEnabled: Flow<Boolean>
+    val autoUpdateCheckEnabled: Flow<Boolean>
+    val lastUpdateCheckAtMillis: Flow<Long>
+    val monthlyCapPaise: Flow<Long>
     suspend fun setReminderEnabled(enabled: Boolean)
     suspend fun setReminderTime(hour: Int, minute: Int)
     suspend fun setNotificationPermissionAsked(asked: Boolean)
@@ -46,6 +49,9 @@ interface AppSettings {
     suspend fun setLocalCurrency(currency: AppCurrency)
     suspend fun saveFxRates(ratesPerUsd: Map<String, Double>, updatedAtMillis: Long)
     suspend fun setAutoCaptureEnabled(enabled: Boolean)
+    suspend fun setAutoUpdateCheckEnabled(enabled: Boolean)
+    suspend fun setLastUpdateCheckAtMillis(timestampMillis: Long)
+    suspend fun setMonthlyCapPaise(capPaise: Long)
 }
 
 class SettingsRepository(
@@ -127,6 +133,18 @@ class SettingsRepository(
         .map { map -> map[KEY_AUTO_CAPTURE_ENABLED]?.toBooleanStrictOrNull() ?: false }
         .distinctUntilChanged()
 
+    override val autoUpdateCheckEnabled: Flow<Boolean> = settingsMap
+        .map { map -> map[KEY_AUTO_UPDATE_CHECK_ENABLED]?.toBooleanStrictOrNull() ?: false }
+        .distinctUntilChanged()
+
+    override val lastUpdateCheckAtMillis: Flow<Long> = settingsMap
+        .map { map -> map[KEY_LAST_UPDATE_CHECK_AT]?.toLongOrNull() ?: 0L }
+        .distinctUntilChanged()
+
+    override val monthlyCapPaise: Flow<Long> = settingsMap
+        .map { map -> (map[KEY_MONTHLY_CAP_PAISE]?.toLongOrNull() ?: 0L).coerceAtLeast(0L) }
+        .distinctUntilChanged()
+
     override suspend fun setReminderEnabled(enabled: Boolean) {
         settingsDao.upsert(AppSettingEntity(KEY_REMINDER_ENABLED, enabled.toString()))
     }
@@ -206,6 +224,19 @@ class SettingsRepository(
         settingsDao.upsert(AppSettingEntity(KEY_AUTO_CAPTURE_ENABLED, enabled.toString()))
     }
 
+    override suspend fun setAutoUpdateCheckEnabled(enabled: Boolean) {
+        settingsDao.upsert(AppSettingEntity(KEY_AUTO_UPDATE_CHECK_ENABLED, enabled.toString()))
+    }
+
+    override suspend fun setLastUpdateCheckAtMillis(timestampMillis: Long) {
+        settingsDao.upsert(AppSettingEntity(KEY_LAST_UPDATE_CHECK_AT, timestampMillis.toString()))
+    }
+
+    override suspend fun setMonthlyCapPaise(capPaise: Long) {
+        settingsDao.upsert(AppSettingEntity(KEY_MONTHLY_CAP_PAISE, capPaise.coerceAtLeast(0L).toString()))
+        onDisplaySettingChanged()
+    }
+
     private fun decodeRatesJson(raw: String): Map<String, Double> {
         return runCatching {
             val obj = JSONObject(raw)
@@ -238,5 +269,8 @@ class SettingsRepository(
         const val KEY_FX_RATES_JSON = "fx_rates_json"
         const val KEY_FX_RATES_UPDATED_AT = "fx_rates_updated_at"
         const val KEY_AUTO_CAPTURE_ENABLED = "auto_capture_enabled"
+        const val KEY_AUTO_UPDATE_CHECK_ENABLED = "auto_update_check_enabled"
+        const val KEY_LAST_UPDATE_CHECK_AT = "last_update_check_at"
+        const val KEY_MONTHLY_CAP_PAISE = "monthly_cap_paise"
     }
 }

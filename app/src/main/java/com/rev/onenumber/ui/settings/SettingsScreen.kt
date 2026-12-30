@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
+import androidx.core.net.toUri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -83,13 +85,16 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.rev.onenumber.capture.NotificationAccessHelper
 import com.rev.onenumber.data.AppCurrency
+import com.rev.onenumber.data.AppUpdateRelease
 import com.rev.onenumber.data.ReminderTime
 import com.rev.onenumber.data.SecuritySettings
 import com.rev.onenumber.data.SpendEntity
 import com.rev.onenumber.data.SpendRepository
+import com.rev.onenumber.data.UpdateCheckOutcome
 import com.rev.onenumber.reminder.ReminderScheduler
 import com.rev.onenumber.reminder.ReminderWorker
 import com.rev.onenumber.ui.components.CurrencyPickerSheet
+import com.rev.onenumber.ui.components.MonthlyCapDialog
 import com.rev.onenumber.ui.lock.PinDotsRow
 import com.rev.onenumber.ui.lock.PinKeypad
 import com.rev.onenumber.ui.theme.OneNumberTheme
@@ -98,6 +103,7 @@ import com.rev.onenumber.util.BiometricStatus
 import com.rev.onenumber.util.CsvImporter
 import com.rev.onenumber.util.CsvShareHelper
 import com.rev.onenumber.util.CurrencyConverter
+import com.rev.onenumber.util.CurrencyFormatter
 import com.rev.onenumber.util.FxRatesSnapshot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -146,11 +152,19 @@ fun SettingsScreen(
     isRefreshingRates: Boolean = false,
     securitySettings: SecuritySettings,
     autoCaptureEnabled: Boolean = false,
+    monthlyCapPaise: Long = 0L,
+    currentVersionName: String = "1.2.0",
+    autoUpdateCheckEnabled: Boolean = false,
+    availableUpdate: AppUpdateRelease? = null,
+    isCheckingUpdate: Boolean = false,
     onBack: () -> Unit,
     onSetReminderEnabled: (Boolean) -> Unit,
     onSetReminderTime: (Int, Int) -> Unit = { _, _ -> },
     onMarkNotificationPermissionAsked: () -> Unit = {},
     onSetAutoCaptureEnabled: (Boolean) -> Unit = {},
+    onSetMonthlyCap: (Long) -> Unit = {},
+    onSetAutoUpdateCheckEnabled: (Boolean) -> Unit = {},
+    onCheckForUpdates: suspend () -> UpdateCheckOutcome = { UpdateCheckOutcome.UpToDate },
     onSetCurrency: (AppCurrency) -> Unit,
     onSetLocalCurrency: (AppCurrency) -> Unit = {},
     onRefreshRates: suspend () -> Boolean = { false },
@@ -183,6 +197,8 @@ fun SettingsScreen(
     }
     var showAutoCaptureAccessDialog by remember { mutableStateOf(false) }
     var pendingEnableAutoCaptureFromSettings by rememberSaveable { mutableStateOf(false) }
+    var showCapDialog by remember { mutableStateOf(false) }
+    var showUpdateReleaseDialog by remember { mutableStateOf(false) }
     var activePinFlow by remember { mutableStateOf<PinFlowMode?>(null) }
     var firstEntryPin by remember { mutableStateOf("") }
     var pinDigits by remember { mutableStateOf("") }
@@ -762,6 +778,78 @@ fun SettingsScreen(
                     }
                 }
 
+                // 2b. Smart Pace Card (Optional monthly guardrail)
+                SettingsCard {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 18.dp, end = 14.dp, top = 14.dp, bottom = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Smart pace",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (monthlyCapPaise > 0L) {
+                                OneNumberTheme.colors.credit.copy(alpha = 0.12f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant
+                            }
+                        ) {
+                            Text(
+                                text = if (monthlyCapPaise > 0L) {
+                                    "Cap ${CurrencyFormatter.formatPaise(monthlyCapPaise, localCurrency)}"
+                                } else {
+                                    "Off"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (monthlyCapPaise > 0L) {
+                                    OneNumberTheme.colors.credit
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showCapDialog = true }
+                            .padding(horizontal = 18.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = "Monthly spend cap",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                            Text(
+                                text = "Optional guardrail · Shows pace & month-end forecast",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            text = if (monthlyCapPaise > 0L) {
+                                CurrencyFormatter.formatPaise(monthlyCapPaise, localCurrency)
+                            } else {
+                                "Set"
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
+                }
+
                 // 3. CSV Data Backup Card (Export / Share / Import in one clean bar)
                 SettingsCard {
                     Row(
@@ -1000,6 +1088,141 @@ fun SettingsScreen(
                         )
                     }
                 }
+
+                // 5. App Updates Card (Opt-in GitHub Releases checker)
+                SettingsCard {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 18.dp, end = 14.dp, top = 14.dp, bottom = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "App updates",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (availableUpdate != null) {
+                                OneNumberTheme.colors.credit.copy(alpha = 0.14f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant
+                            }
+                        ) {
+                            Text(
+                                text = if (availableUpdate != null) {
+                                    "Update ${availableUpdate.tagName}"
+                                } else {
+                                    "v$currentVersionName"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (availableUpdate != null) {
+                                    OneNumberTheme.colors.credit
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .toggleable(
+                                value = autoUpdateCheckEnabled,
+                                role = Role.Switch,
+                                onValueChange = { onSetAutoUpdateCheckEnabled(it) }
+                            )
+                            .padding(horizontal = 18.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = "Check on open",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                            Text(
+                                text = "Checks GitHub Releases daily",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        Switch(
+                            checked = autoUpdateCheckEnabled,
+                            onCheckedChange = null,
+                            colors = calmSwitchColors()
+                        )
+                    }
+
+                    CardInnerDivider()
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(enabled = !isCheckingUpdate) {
+                                if (availableUpdate != null) {
+                                    showUpdateReleaseDialog = true
+                                } else {
+                                    scope.launch {
+                                        when (val outcome = onCheckForUpdates()) {
+                                            is UpdateCheckOutcome.UpdateAvailable -> {
+                                                showUpdateReleaseDialog = true
+                                            }
+                                            UpdateCheckOutcome.UpToDate -> {
+                                                snackbarHostState.showSnackbar("Tally v$currentVersionName is up to date")
+                                            }
+                                            UpdateCheckOutcome.Failed -> {
+                                                snackbarHostState.showSnackbar("Offline — could not check updates")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            .padding(horizontal = 18.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text(
+                                text = if (availableUpdate != null) {
+                                    "Update available · ${availableUpdate.tagName}"
+                                } else {
+                                    "Check for updates"
+                                },
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = if (availableUpdate != null) {
+                                    OneNumberTheme.colors.credit
+                                } else {
+                                    MaterialTheme.colorScheme.onBackground
+                                }
+                            )
+                            Text(
+                                text = when {
+                                    isCheckingUpdate -> "Checking GitHub Releases..."
+                                    availableUpdate != null -> "Tap to view release notes & download APK"
+                                    else -> "Source: GitHub Releases"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Icon(
+                            imageVector = if (availableUpdate != null) Icons.Outlined.SystemUpdate else Icons.Outlined.Refresh,
+                            contentDescription = "Check for updates",
+                            tint = if (availableUpdate != null) {
+                                OneNumberTheme.colors.credit
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                        )
+                    }
+                }
             }
 
             Text(
@@ -1214,6 +1437,69 @@ fun SettingsScreen(
         )
     }
 
+    val releaseForDialog = availableUpdate
+    if (showUpdateReleaseDialog && releaseForDialog != null) {
+        val sizeSuffix = releaseForDialog.apkSizeBytes?.let { bytes ->
+            val mb = bytes / (1024.0 * 1024.0)
+            String.format(java.util.Locale.US, " (%.1f MB)", mb)
+        }.orEmpty()
+        AlertDialog(
+            onDismissRequest = { showUpdateReleaseDialog = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            title = {
+                Text(
+                    text = "Update available (${releaseForDialog.tagName})",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Installed: v$currentVersionName · Latest: ${releaseForDialog.tagName}$sizeSuffix",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (releaseForDialog.releaseNotes.isNotBlank()) {
+                        Text(
+                            text = releaseForDialog.releaseNotes.take(400),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
+                    Text(
+                        text = "Opens the signed APK release from GitHub in your browser to download and install.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showUpdateReleaseDialog = false
+                        val targetUrl = releaseForDialog.apkDownloadUrl ?: releaseForDialog.htmlUrl
+                        onSuppressNextLock()
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, targetUrl.toUri()))
+                        }.onFailure {
+                            scope.launch {
+                                snackbarHostState.showSnackbar("No browser available to open release")
+                            }
+                        }
+                    }
+                ) {
+                    Text("Download APK")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showUpdateReleaseDialog = false }) {
+                    Text("Later")
+                }
+            }
+        )
+    }
+
     if (showReminderTimePicker) {
         val timePickerState = rememberTimePickerState(
             initialHour = reminderTime.hour,
@@ -1287,6 +1573,26 @@ fun SettingsScreen(
                 activeCurrencyPicker = null
             },
             onDismiss = { activeCurrencyPicker = null }
+        )
+    }
+
+    if (showCapDialog) {
+        MonthlyCapDialog(
+            currentCapPaise = monthlyCapPaise,
+            localCurrency = localCurrency,
+            onSave = { capPaise ->
+                onSetMonthlyCap(capPaise)
+                scope.launch {
+                    snackbarHostState.showSnackbar(
+                        if (capPaise > 0L) {
+                            "Monthly cap set to ${CurrencyFormatter.formatPaise(capPaise, localCurrency)}"
+                        } else {
+                            "Monthly cap cleared"
+                        }
+                    )
+                }
+            },
+            onDismiss = { showCapDialog = false }
         )
     }
 }

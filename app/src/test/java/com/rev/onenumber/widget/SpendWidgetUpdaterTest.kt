@@ -12,6 +12,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.time.LocalDate
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -49,5 +50,23 @@ class SpendWidgetUpdaterTest {
 
         assertEquals("₹ 90", monthView.text.toString())
         assertEquals("Today ₹ 90", todayView.text.toString())
+    }
+
+    @Test
+    fun widgetShowsPaceGuardrailWhenCapSetWithoutAddedMoney() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val totals = SpendTotals(monthPaise = 100_000L, todayPaise = 10_000L)
+        val today = LocalDate.of(2026, 12, 15) // 15/31 -> est ~₹ 2,067 vs ₹ 3,000 cap (~31% under)
+
+        val views = SpendWidgetUpdater.buildRemoteViews(
+            context = context,
+            totals = totals,
+            currency = AppCurrency.INR,
+            monthlyCapPaise = 300_000L,
+            today = today
+        )
+        val inflated = views.apply(context, null)
+        val todayView = inflated.findViewById<TextView>(R.id.widget_today_amount)
+        assertEquals("Today ₹ 100 · 31% under cap", todayView.text.toString())
     }
 }

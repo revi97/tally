@@ -10,7 +10,7 @@ Tracking unique, offline-first features to differentiate **Tally** (`com.rev.one
 | --- | --- | --- | --- | --- |
 | 1 | **Offline UPI / Bank Notification Auto-Capture** | `BIND_NOTIFICATION_LISTENER_SERVICE` (opt-in) | **Released (`v1.1.0`)** | Local-only parser + Room `captured_drafts` + 1-tap Confirm/Edit/Dismiss (61/61 tests pass, 0 lint errors) |
 | 2 | **ADHD "24-Hour Cooldown / Saved-Instead" Drawer** | None | **Planned** | Log impulse buys on hold without touching monthly total; confirm after 24h or mark skipped |
-| 3 | **Smart Pace Guardrail & Month-End Forecast** | None | **Planned** | Optional single monthly cap, daily pace line, projected month-end spend, zero-spend streak |
+| 3 | **Smart Pace Guardrail & Month-End Forecast** | None | **Released (`v1.2.0`)** | Optional monthly cap, daily pace line, month-end forecast, zero-spend streak + widget guardrail (67/67 tests pass) |
 | 4 | **Local Encrypted Auto-Backup + 1-Tap Presets** | None (SAF folder picker) | **Planned** | Scheduled AES-GCM `.tally` backup + single-line smart parser & pinned quick-spend chips |
 
 ---

@@ -1,6 +1,7 @@
 package com.rev.onenumber
 
 import android.app.Application
+import com.rev.onenumber.data.AppUpdateService
 import com.rev.onenumber.data.CapturedDraftRepository
 import com.rev.onenumber.data.ExchangeRateService
 import com.rev.onenumber.data.SettingsRepository
@@ -27,6 +28,7 @@ class OneNumberApp : Application() {
         )
     }
     var exchangeRateService: ExchangeRateService = ExchangeRateService()
+    var appUpdateService: AppUpdateService = AppUpdateService()
 
     override fun onCreate() {
         super.onCreate()

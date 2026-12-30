@@ -63,13 +63,22 @@ class MainActivity : FragmentActivity() {
         const val START_ADD_SPEND = "add_spend"
     }
 
+    private val installedVersionName: String by lazy {
+        runCatching {
+            @Suppress("DEPRECATION")
+            packageManager.getPackageInfo(packageName, 0).versionName
+        }.getOrNull().orEmpty().ifBlank { "1.2.0" }
+    }
+
     private val viewModel: OneNumberViewModel by viewModels {
         val app = application as OneNumberApp
         OneNumberViewModel.Factory(
             spendRepository = app.spendRepository,
             settingsRepository = app.settingsRepository,
             exchangeRateService = app.exchangeRateService,
-            capturedDraftRepository = app.capturedDraftRepository
+            capturedDraftRepository = app.capturedDraftRepository,
+            appUpdateService = app.appUpdateService,
+            currentVersionName = installedVersionName
         )
     }
 
@@ -117,6 +126,12 @@ class MainActivity : FragmentActivity() {
                 val autoCaptureEnabled by viewModel.autoCaptureEnabled.collectAsStateWithLifecycle()
                 val pendingDrafts by viewModel.pendingDrafts.collectAsStateWithLifecycle()
                 val activeDraftForEdit by viewModel.activeDraftForEdit.collectAsStateWithLifecycle()
+                val autoUpdateCheckEnabled by viewModel.autoUpdateCheckEnabled.collectAsStateWithLifecycle()
+                val availableUpdate by viewModel.availableUpdate.collectAsStateWithLifecycle()
+                val isCheckingUpdate by viewModel.isCheckingUpdate.collectAsStateWithLifecycle()
+                val monthlyCapPaise by viewModel.monthlyCapPaise.collectAsStateWithLifecycle()
+                val paceSummary by viewModel.paceSummary.collectAsStateWithLifecycle()
+                var lastAnnouncedUpdateTag by remember { mutableStateOf<String?>(null) }
                 val snackbarHostState = remember { SnackbarHostState() }
                 val scope = rememberCoroutineScope()
                 val saveableStateHolder = rememberSaveableStateHolder()
@@ -155,6 +170,21 @@ class MainActivity : FragmentActivity() {
                     securitySettings != null &&
                     darkModeState != null &&
                     onboardingCompleted != null
+
+                LaunchedEffect(availableUpdate, isUnlocked, ready) {
+                    val release = availableUpdate
+                    if (ready && isUnlocked && release != null && release.tagName != lastAnnouncedUpdateTag) {
+                        lastAnnouncedUpdateTag = release.tagName
+                        val action = snackbarHostState.showSnackbar(
+                            message = "Update ${release.tagName} available",
+                            actionLabel = "View",
+                            duration = SnackbarDuration.Long
+                        )
+                        if (action == SnackbarResult.ActionPerformed) {
+                            viewModel.navigateTo(Screen.SETTINGS)
+                        }
+                    }
+                }
 
                 LaunchedEffect(ready, isUnlocked, onboardingCompleted, notificationPermissionAsked) {
                     if (
@@ -238,6 +268,8 @@ class MainActivity : FragmentActivity() {
                                 isDarkTheme = isDarkTheme,
                                 snackbarHostState = snackbarHostState,
                                 pendingDrafts = pendingDrafts,
+                                paceSummary = paceSummary,
+                                onSetMonthlyCap = viewModel::setMonthlyCapPaise,
                                 onConfirmDraft = { draft ->
                                     scope.launch {
                                         val entryCurrency = draft.effectiveCurrency
@@ -402,11 +434,19 @@ class MainActivity : FragmentActivity() {
                                 isRefreshingRates = isRefreshingRates,
                                 securitySettings = currentSecurity,
                                 autoCaptureEnabled = autoCaptureEnabled,
+                                monthlyCapPaise = monthlyCapPaise,
+                                currentVersionName = installedVersionName,
+                                autoUpdateCheckEnabled = autoUpdateCheckEnabled,
+                                availableUpdate = availableUpdate,
+                                isCheckingUpdate = isCheckingUpdate,
                                 onBack = { viewModel.navigateBack() },
                                 onSetReminderEnabled = viewModel::setReminderEnabled,
                                 onSetReminderTime = viewModel::setReminderTime,
                                 onMarkNotificationPermissionAsked = viewModel::markNotificationPermissionAsked,
                                 onSetAutoCaptureEnabled = viewModel::setAutoCaptureEnabled,
+                                onSetMonthlyCap = viewModel::setMonthlyCapPaise,
+                                onSetAutoUpdateCheckEnabled = viewModel::setAutoUpdateCheckEnabled,
+                                onCheckForUpdates = viewModel::checkForUpdatesNow,
                                 onSetCurrency = viewModel::setCurrency,
                                 onSetLocalCurrency = viewModel::setLocalCurrency,
                                 onRefreshRates = viewModel::refreshExchangeRatesNow,
@@ -435,6 +475,7 @@ class MainActivity : FragmentActivity() {
         super.onResume()
         viewModel.refreshDate()
         viewModel.refreshExchangeRatesOnOpen()
+        viewModel.checkForUpdatesOnOpenIfEnabled()
         suppressNextBackgroundLock = false
     }
 

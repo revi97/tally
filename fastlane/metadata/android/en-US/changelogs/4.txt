@@ -1,0 +1,3 @@
+* Added Smart Pace guardrail & month-end forecast (daily burn rate, projected spend, zero-spend streak, optional monthly cap on Home, Settings & widget)
+* Added opt-in GitHub Releases update checker in Settings ("Check on open" toggle, changelog dialog & direct APK link)
+* 67 unit & UI tests passing, 0 code lint issues

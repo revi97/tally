@@ -7,6 +7,8 @@ import androidx.lifecycle.viewModelScope
 import com.rev.onenumber.Screen
 import com.rev.onenumber.data.AppCurrency
 import com.rev.onenumber.data.AppSettings
+import com.rev.onenumber.data.AppUpdateRelease
+import com.rev.onenumber.data.AppUpdateService
 import com.rev.onenumber.data.CapturedDraftEntity
 import com.rev.onenumber.data.CapturedDraftRepository
 import com.rev.onenumber.data.DarkModeState
@@ -19,11 +21,16 @@ import com.rev.onenumber.data.SpendCategory
 import com.rev.onenumber.data.SpendEntity
 import com.rev.onenumber.data.SpendRepository
 import com.rev.onenumber.data.SpendTotals
+import com.rev.onenumber.data.UpdateCheckOutcome
 import com.rev.onenumber.util.FxRatesSnapshot
+import com.rev.onenumber.util.PaceGuardrailStatus
+import com.rev.onenumber.util.SmartPaceCalculator
+import com.rev.onenumber.util.SmartPaceSummary
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -36,6 +43,8 @@ class OneNumberViewModel(
     private val settingsRepository: AppSettings,
     private val exchangeRateService: ExchangeRateService = ExchangeRateService(),
     private val capturedDraftRepository: CapturedDraftRepository? = null,
+    private val appUpdateService: AppUpdateService = AppUpdateService(),
+    private val currentVersionName: String = "1.2.0",
     private val todayProvider: () -> LocalDate = { LocalDate.now() },
     private val nowMillisProvider: () -> Long = { System.currentTimeMillis() }
 ) : ViewModel() {
@@ -66,6 +75,41 @@ class OneNumberViewModel(
             started = SharingStarted.WhileSubscribed(5_000),
             initialValue = emptyList()
         )
+
+    val monthlyCapPaise: StateFlow<Long> = settingsRepository
+        .monthlyCapPaise
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = 0L
+        )
+
+    val paceSummary: StateFlow<SmartPaceSummary> = combine(
+        totals,
+        monthlyCapPaise,
+        allSpends,
+        _currentDate,
+        localCurrency
+    ) { currentTotals, capPaise, spends, today, currency ->
+        SmartPaceCalculator.calculate(
+            monthPaise = currentTotals.monthPaise,
+            monthlyCapPaise = capPaise,
+            spends = spends,
+            today = today,
+            localCurrency = currency
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = SmartPaceSummary(
+            dailyPacePaise = 0L,
+            projectedMonthEndPaise = 0L,
+            monthlyCapPaise = 0L,
+            deltaPercentVsCap = 0,
+            zeroSpendStreakDays = 0,
+            status = PaceGuardrailStatus.NO_CAP
+        )
+    )
 
     val reminderEnabled: StateFlow<Boolean> = settingsRepository
         .reminderEnabled
@@ -154,6 +198,20 @@ class OneNumberViewModel(
     private val _isRefreshingRates = MutableStateFlow(false)
     val isRefreshingRates: StateFlow<Boolean> = _isRefreshingRates.asStateFlow()
 
+    val autoUpdateCheckEnabled: StateFlow<Boolean> = settingsRepository
+        .autoUpdateCheckEnabled
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = false
+        )
+
+    private val _availableUpdate = MutableStateFlow<AppUpdateRelease?>(null)
+    val availableUpdate: StateFlow<AppUpdateRelease?> = _availableUpdate.asStateFlow()
+
+    private val _isCheckingUpdate = MutableStateFlow(false)
+    val isCheckingUpdate: StateFlow<Boolean> = _isCheckingUpdate.asStateFlow()
+
     private val _isUnlocked = MutableStateFlow(false)
     val isUnlocked: StateFlow<Boolean> = _isUnlocked.asStateFlow()
 
@@ -161,6 +219,7 @@ class OneNumberViewModel(
     val initialLockChecked: StateFlow<Boolean> = _initialLockChecked.asStateFlow()
 
     private var lastOpenRateCheckMillis: Long = 0L
+    private var lastSessionUpdateCheckMillis: Long = 0L
 
     val backStack = mutableStateListOf(Screen.HOME)
 
@@ -378,6 +437,12 @@ class OneNumberViewModel(
         }
     }
 
+    fun setMonthlyCapPaise(capPaise: Long) {
+        viewModelScope.launch {
+            settingsRepository.setMonthlyCapPaise(capPaise)
+        }
+    }
+
     fun refreshExchangeRatesOnOpen() {
         val now = nowMillisProvider()
         if (_isRefreshingRates.value) return
@@ -411,15 +476,63 @@ class OneNumberViewModel(
         return spendRepository.importSpends(entries)
     }
 
+    fun setAutoUpdateCheckEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setAutoUpdateCheckEnabled(enabled)
+            if (enabled) {
+                checkForUpdatesNow()
+            }
+        }
+    }
+
+    fun checkForUpdatesOnOpenIfEnabled() {
+        val now = nowMillisProvider()
+        if (_isCheckingUpdate.value) return
+        if (lastSessionUpdateCheckMillis > 0L && (now - lastSessionUpdateCheckMillis) < UPDATE_CHECK_INTERVAL_MS) {
+            return
+        }
+        viewModelScope.launch {
+            if (!settingsRepository.autoUpdateCheckEnabled.first()) return@launch
+            val lastPersisted = settingsRepository.lastUpdateCheckAtMillis.first()
+            if (lastPersisted > 0L && (now - lastPersisted) < UPDATE_CHECK_INTERVAL_MS) {
+                return@launch
+            }
+            lastSessionUpdateCheckMillis = now
+            checkForUpdatesNow()
+        }
+    }
+
+    suspend fun checkForUpdatesNow(): UpdateCheckOutcome {
+        if (_isCheckingUpdate.value) return UpdateCheckOutcome.Failed
+        _isCheckingUpdate.value = true
+        return try {
+            val release = appUpdateService.fetchLatestRelease().getOrNull()
+                ?: return UpdateCheckOutcome.Failed
+            settingsRepository.setLastUpdateCheckAtMillis(nowMillisProvider())
+            if (AppUpdateService.isNewerVersion(release.versionName, currentVersionName)) {
+                _availableUpdate.value = release
+                UpdateCheckOutcome.UpdateAvailable(release)
+            } else {
+                _availableUpdate.value = null
+                UpdateCheckOutcome.UpToDate
+            }
+        } finally {
+            _isCheckingUpdate.value = false
+        }
+    }
+
     companion object {
         private const val OPEN_RATE_DEBOUNCE_MS = 5 * 60_000L
+        private const val UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60_000L
     }
 
     class Factory(
         private val spendRepository: SpendRepository,
         private val settingsRepository: AppSettings,
         private val exchangeRateService: ExchangeRateService = ExchangeRateService(),
-        private val capturedDraftRepository: CapturedDraftRepository? = null
+        private val capturedDraftRepository: CapturedDraftRepository? = null,
+        private val appUpdateService: AppUpdateService = AppUpdateService(),
+        private val currentVersionName: String = "1.2.0"
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -427,7 +540,9 @@ class OneNumberViewModel(
                 spendRepository = spendRepository,
                 settingsRepository = settingsRepository,
                 exchangeRateService = exchangeRateService,
-                capturedDraftRepository = capturedDraftRepository
+                capturedDraftRepository = capturedDraftRepository,
+                appUpdateService = appUpdateService,
+                currentVersionName = currentVersionName
             ) as T
         }
     }

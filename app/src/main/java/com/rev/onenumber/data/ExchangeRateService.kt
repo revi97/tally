@@ -1,11 +1,8 @@
 package com.rev.onenumber.data
 
 import com.rev.onenumber.util.CurrencyConverter
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import com.rev.onenumber.util.HttpJsonClient
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.Locale
 
 class ExchangeRateService(
@@ -68,23 +65,7 @@ class ExchangeRateService(
             return result
         }
 
-        private suspend fun defaultHttpGet(urlString: String): String = withContext(Dispatchers.IO) {
-            val connection = (URL(urlString).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 5_000
-                readTimeout = 5_000
-                useCaches = false
-                setRequestProperty("Accept", "application/json")
-            }
-            try {
-                val status = connection.responseCode
-                if (status !in 200..299) {
-                    error("HTTP $status from $urlString")
-                }
-                connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            } finally {
-                connection.disconnect()
-            }
-        }
+        private suspend fun defaultHttpGet(urlString: String): String =
+            HttpJsonClient.getJson(urlString = urlString)
     }
 }
